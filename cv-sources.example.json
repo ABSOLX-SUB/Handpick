@@ -1,0 +1,4 @@
+[
+  {"recruiterId":"replace-with-authorized-recruiter-id","type":"postgres","dsnEnv":"ACME_CV_DSN"},
+  {"recruiterId":"another-recruiter-id","type":"sqlite","path":"D:/Private/handpick/authorized-cvs.sqlite"}
+]

@@ -1,0 +1,8 @@
+defusedxml==0.7.1
+huggingface_hub==1.33.0
+numpy==2.5.5
+onnxruntime==1.32.0
+psycopg==3.3.10
+psycopg-binary==3.3.10
+pypdf==7.4.2
+tokenizers==0.22.2

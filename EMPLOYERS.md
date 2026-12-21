@@ -1,0 +1,26 @@
+# Employer marks
+
+The marks identify the employer shown on each imported posting. Each belongs to its respective owner.
+
+- AECOM2 · [Employer source](https://jobs.smartrecruiters.com/AECOM2/744000167727649) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/62fac73f75346b44f7c93533/default_social_logo/300x300?r=s3-eu-central-1&_1664467312304)
+- AccorHotel · [Employer source](https://group.accor.com/en) · [Asset](https://group.accor.com/icon0.svg?icon0.2u4rpzfr6f7ku.svg)
+- AveryDennison · [Employer source](https://www.averydennison.com/en/home.html) · [Asset](https://www.averydennison.com/etc.clientlibs/avery-responsive/clientlibs/avery-responsive/main/resources/img/favicon/apple-touch-icon.png)
+- BoschGroup · [Employer source](https://jobs.smartrecruiters.com/BoschGroup/744000167802249) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/58652035e4b04016904de9fe/default_social_logo/300x300?r=s3-eu-central-1&_1747793192607)
+- Continental · [Employer source](https://jobs.smartrecruiters.com/Continental/744000164950672) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/61711815ada8a04e3608a8c0/default_social_logo/300x300?r=s3-eu-central-1&_1664965171728)
+- dijital-team-pty-ltd · [Employer source](https://www.dijitalteam.com/) · [Asset](https://www.dijitalteam.com/hubfs/assets/images/favicon/dijital-team-favicon-96x96.png)
+- Eurofins · [Employer source](https://jobs.smartrecruiters.com/Eurofins/744000167736749) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/59a68830e4b02f57443071f7/aa4099fa-ee9d-4171-8626-7ccedbace106_social_logo/300x300?r=s3-eu-central-1&_1753869009898)
+- freebalance.com · [Employer source](https://www.freebalance.com/en/) · [Asset](https://www.freebalance.com/wp-content/uploads/2021/05/favicon-icon-192x192.png)
+- IFS1 · [Employer source](https://jobs.smartrecruiters.com/IFS1/744000167407529) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/5dfce360dff23c4bbfcd259c/default_social_logo/300x300?r=s3-eu-central-1&_1636473877733)
+- NielsenIQ · [Employer source](https://jobs.smartrecruiters.com/NielsenIQ/744000167708201) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/5f20077aa2b8ac7a5a26cb93/default_social_logo/300x300?r=s3-eu-central-1&_1677595382057)
+- petdesk · [Employer source](https://jobs.lever.co/petdesk/ef639182-d513-4eaa-b1fc-9f5483a05d42) · [Asset](https://lever-client-logos.s3.us-west-2.amazonaws.com/31076b09-d30c-4f1c-9a3a-06ebfdabdffa-1770584621317.png)
+- Q4US · [Employer source](https://jobs.smartrecruiters.com/Q4US/744000139019849) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/5fca37d0af28586c5e78ae3f/default_social_logo/300x300?r=s3-eu-central-1&_1612342583391)
+- RHG · [Employer source](https://jobs.smartrecruiters.com/RHG/744000167802669) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/67ac6d329af8c324dea5302a/default_social_logo/300x300?r=s3-eu-central-1&_1750250268430)
+- SGS · [Employer source](https://jobs.smartrecruiters.com/SGS/744000167668889) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/5d946e0d08c63e194f3a018e/default_social_logo/300x300?r=s3-eu-central-1&_1570092878207)
+- SopraSteria1 · [Employer source](https://jobs.smartrecruiters.com/SopraSteria1/744000167614319) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/632c507639e3dd74ff8fe1ad/default_social_logo/300x300?r=s3-eu-central-1&_1679494467283)
+- TurnerTownsend · [Employer source](https://jobs.smartrecruiters.com/TurnerTownsend/744000167624509) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/5d356e4b837b577a868b33ea/default_social_logo/300x300?r=s3-eu-central-1&_1654095767691)
+- Ubisoft2 · [Employer source](https://jobs.smartrecruiters.com/Ubisoft2/744000167584599) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/56be0df1e4b043c434798ee2/default_social_logo/300x300?r=s3-eu-central-1&_1524070442785)
+- WesternDigital · [Employer source](https://jobs.smartrecruiters.com/WesternDigital/744000165930383) · [Asset](https://c.smartrecruiters.com/sr-company-images-prod-aws-dc5/606d07b89491e31035ff1a9b/default_social_logo/300x300?r=s3-eu-central-1&_1770012838077)
+- BESIX · [Company site icon](https://www.besix.com/)
+- EgisGroup · [Company site icon](https://www.egis-group.com/)
+- Expeditors · [Company site icon](https://www.expeditors.com/)
+- DeliveryHero · [Company site icon](https://careers.deliveryhero.com/)

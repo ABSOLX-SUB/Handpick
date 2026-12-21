@@ -1,0 +1,369 @@
+.hp-photo,
+.hp-account-person,
+.hp-photo-actions,
+.rp-receipt,
+.rp-method,
+.rp-note,
+.rp-eyebrow,
+.hp-linkedin,
+.hp-alert-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.hp-photo {
+  padding: 16px 18px;
+  border: 1px solid #e6e5e7;
+  border-radius: 17px;
+  background: linear-gradient(112deg, #fff6f5, #fff 75%);
+  min-width: 0;
+}
+.hp-photo strong,
+.hp-link-field label {
+  font-weight: 560;
+  font-size: 14px;
+}
+.hp-photo strong span,
+.hp-link-field label span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.hp-photo small,
+.hp-alert-choice small,
+.hp-link-field small,
+.hp-digest small {
+  display: block;
+  line-height: 1.5;
+  margin-top: 4px;
+  font-weight: 400;
+  font-size: 13px;
+}
+.hp-photo-actions {
+  margin-top: 7px;
+  flex-wrap: wrap;
+  gap: 7px 15px;
+}
+.hp-photo-actions button,
+.hp-reuse {
+  font-size: 13px;
+  font-weight: 570;
+  color: #b3091b;
+  gap: 6px;
+}
+.hp-photo-actions button:hover,
+.hp-reuse:hover,
+.hp-linkedin:hover {
+  text-decoration: underline;
+}
+.hp-photo-actions button + button {
+  color: #45464b;
+}
+.hp-photo input[hidden] {
+  display: none;
+}
+.hp-avatar,
+.hp-headshot {
+  width: 76px;
+  height: 76px;
+  position: relative;
+  background: #ffe5e4;
+  border-radius: 50%;
+  color: #c22a34;
+  flex: none;
+  object-fit: cover;
+}
+.hp-avatar img,
+.avatar .hp-nav-photo {
+  height: 100%;
+  width: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.hp-avatar span,
+.rp-selected {
+  display: grid;
+  place-items: center;
+  background: #171718;
+  color: white;
+  border: 2px solid white;
+  border-radius: 50%;
+  width: 29px;
+  height: 29px;
+  position: absolute;
+  bottom: -3px;
+  right: -3px;
+}
+img.initials.hp-nav-photo {
+  border-radius: 50%;
+  object-fit: cover;
+}
+.hp-link-field {
+  min-width: 0;
+}
+.hp-linkedin {
+  width: fit-content;
+  max-width: 100%;
+  font:
+    500 14px/1.35 "Inter Variable",
+    sans-serif;
+  gap: 6px;
+  color: #0a64ae;
+  margin: 8px 0 3px;
+  overflow-wrap: anywhere;
+}
+.hp-linkedin b {
+  font: bold 13px/17px Arial;
+  letter-spacing: -0.3px;
+  background: #0a66c2;
+  color: white;
+  text-align: center;
+  border-radius: 3px;
+  width: 17px;
+  flex: none;
+}
+.hp-linkedin svg {
+  flex: none;
+}
+.hp-reuse {
+  margin-top: 9px;
+  display: block;
+}
+.hp-input-error {
+  color: #b10f1d;
+}
+.hp-crop canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.hp-crop > div {
+  width: min(245px, 56vw, 39vh);
+  aspect-ratio: 1;
+  margin: 17px auto;
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+}
+.hp-crop > div:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 60px #17131d77;
+  border: 1px solid #ffffff8c;
+}
+.hp-crop label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  gap: 12px;
+  margin: 8px 0;
+}
+.hp-crop label input[type="range"] {
+  width: 65%;
+  margin: 0;
+  padding: 0;
+  height: 32px;
+  accent-color: var(--accent);
+}
+.hp-alert-choice {
+  background: #f8f8fa;
+  padding: 17px 16px;
+  border-radius: 15px;
+}
+.hp-alert-choice b {
+  font-weight: 600;
+}
+.hp-alert-card {
+  border: 1px solid var(--border);
+  padding: 23px;
+  border-radius: 20px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  margin-top: 28px;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.hp-alert-card h3,
+.hp-alert-card p {
+  margin: 0 0 6px;
+}
+.hp-alert-card p {
+  font-size: 14px;
+}
+.hp-alert-card small {
+  line-height: 1.5;
+}
+.hp-alert-card > .btn {
+  align-self: center;
+}
+.hp-digest {
+  grid-column: 1/-1;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  font-size: 15px;
+}
+.hp-digest a {
+  display: block;
+  padding: 10px 2px;
+}
+.hp-digest b {
+  font-weight: 560;
+}
+.hp-digest a:hover {
+  color: var(--accent);
+}
+dialog:has(.rp-checkout) {
+  width: min(94%, 530px);
+}
+.modal:has(.rp-checkout) {
+  padding: 32px;
+}
+.rp-eyebrow {
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 550;
+  color: #ba1122;
+}
+.rp-checkout h2 {
+  margin: 14px 0 21px;
+  font-size: 32px;
+}
+.rp-checkout h3 {
+  font-size: 16px;
+  letter-spacing: -0.03em;
+  margin: 21px 0 10px;
+}
+.rp-checkout b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.rp-checkout small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.4;
+  font-size: 13px;
+}
+.rp-checkout .gridform {
+  gap: 12px;
+}
+.rp-checkout input {
+  font-size: 14px;
+  padding: 10px;
+}
+.rp-order {
+  padding: 18px;
+  border-radius: 17px;
+  background: #f8f7f7;
+}
+.rp-icon {
+  width: 42px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  background: white;
+  border: 1px solid #ebe6e6;
+  border-radius: 12px;
+  color: #db1021;
+}
+.rp-receipt strong {
+  font-size: 19px;
+  letter-spacing: -0.04em;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.rp-note {
+  align-items: start;
+  padding-top: 13px;
+  border-top: 1px solid #e2dfe0;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 15px;
+  color: var(--muted);
+  gap: 8px;
+}
+.rp-note svg {
+  color: #097455;
+  margin-top: 2px;
+  flex: none;
+}
+.rp-method {
+  border: 1px solid #f2969a;
+  border-radius: 15px;
+  padding: 15px;
+  background: #fffbfa;
+}
+.rp-method > svg {
+  flex: none;
+}
+.rp-selected {
+  margin-left: auto;
+  position: static;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  background: var(--accent);
+  border: 0;
+}
+.rp-checkout p {
+  line-height: 1.45;
+  font-size: 14px;
+  margin: 11px 0;
+}
+.rp-checkout .fullbtn {
+  margin: 20px 0 0;
+}
+.rp-back {
+  display: block;
+  font-size: 14px;
+  margin: 16px auto 0;
+}
+@media (max-width: 600px) {
+  .hp-photo {
+    padding: 12px;
+    gap: 12px;
+  }
+  .hp-avatar,
+  .hp-headshot {
+    width: 58px;
+    height: 58px;
+  }
+  .hp-photo strong span {
+    display: inline-block;
+  }
+  .hp-alert-card {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 18px;
+  }
+  .hp-alert-card .offer-icon {
+    display: none;
+  }
+  .hp-account-person {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .hp-account-person > div {
+    min-width: 0;
+  }
+  .modal:has(.rp-checkout) {
+    padding: 30px 19px 23px;
+  }
+  .rp-checkout h2 {
+    font-size: 27px;
+  }
+  .rp-order,
+  .rp-method {
+    padding: 13px;
+  }
+  .rp-icon {
+    display: none;
+  }
+  .rp-receipt strong {
+    font-size: 17px;
+  }
+  .rp-checkout input {
+    font-size: 16px;
+  }
+}
