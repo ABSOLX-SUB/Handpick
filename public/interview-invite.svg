@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 424" fill="none">
+  <defs>
+    <linearGradient id="inside" x1=".45" y1="0" x2=".55" y2=".65">
+      <stop stop-color="#ff6451"/><stop offset=".6" stop-color="#ef2834"/><stop offset="1" stop-color="#b9092a"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".1" y2="1">
+      <stop offset=".55" stop-color="white"/><stop offset="1" stop-color="#ffc2ba"/>
+    </linearGradient>
+    <linearGradient id="sides" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#ff8c77"/><stop offset=".44" stop-color="#ff4844"/><stop offset="1" stop-color="#e30926"/>
+    </linearGradient>
+    <linearGradient id="right" x1=".8" y1="0" x2=".3" y2="1">
+      <stop stop-color="#ff7660"/><stop offset=".55" stop-color="#ff3438"/><stop offset="1" stop-color="#c40a26"/>
+    </linearGradient>
+    <linearGradient id="flap" x1=".48" y1="0" x2=".54" y2="1">
+      <stop stop-color="#ff5b4c"/><stop offset=".6" stop-color="#f92334"/><stop offset="1" stop-color="#e30b26"/>
+    </linearGradient>
+    <linearGradient id="badge" x1=".3" y1="0" x2=".6" y2="1">
+      <stop stop-color="#ff5045"/><stop offset="1" stop-color="#e40624"/>
+    </linearGradient>
+    <filter id="shadow" x="-40%" y="-45%" width="185%" height="210%">
+      <feDropShadow dx="0" dy="16" stdDeviation="13" flood-color="#aa0021" flood-opacity=".18"/>
+      <feDropShadow dx="0" dy="3" stdDeviation="2" flood-color="#a80014" flood-opacity=".1"/>
+    </filter>
+    <filter id="lift" x="-25%" y="-35%" width="160%" height="180%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#9f1223" flood-opacity=".23"/>
+    </filter>
+    <path id="gleam" d="M0-19Q1-2 15 0Q1 1 0 19Q-1 2-15 0Q-1-1 0-19Z"/>
+  </defs>
+
+  <path d="M9 313C68 322 112 265 76 247C36 227 15 337 158 299S417 272 514 229C581 199 585 139 554 151C526 163 578 198 584 88"
+    stroke="#e63b41" stroke-opacity=".64" stroke-width="2" stroke-dasharray="6 7" stroke-linecap="round"/>
+  <g transform="translate(516 30) rotate(8 45 45)">
+    <path d="M0 40 87 0 61 79 33 54Z" fill="#ff6151"/>
+    <path d="M34 50 87 0 32 66Z" fill="#de0926"/>
+    <path d="M32 66 56 54 87 0Z" fill="#af0c29"/>
+    <path d="M0 40 87 0 34 50Z" fill="#ff8270"/>
+    <path d="M42 54 87 0 61 79Z" fill="url(#flap)"/>
+    <path d="m1 40 33 10L86 1" stroke="#ffb5a9" stroke-width="1.5"/>
+  </g>
+
+  <g transform="rotate(-8 302 206)">
+    <path d="M128 182Q128 171 139 162L285 42Q302 28 319 42L465 162Q476 171 476 182V346Q476 363 459 363H145Q128 363 128 346Z"
+      fill="url(#inside)" filter="url(#shadow)"/>
+    <path d="M131 172 285 42Q302 28 319 42L473 172" stroke="#ffad94" stroke-width="2"/>
+
+    <g>
+      <rect x="154" y="71" width="296" height="237" rx="16" fill="url(#paper)" filter="url(#lift)"/>
+      <rect x="178" y="91" width="27" height="27" rx="7" fill="#1c1c21"/>
+      <path d="M185 111 191 98H201L199 102H193L192 104H197L195 108H190L189 111Z" fill="white"/>
+      <g font-family="Arial, sans-serif" fill="#1b191c">
+        <text x="214" y="110" font-size="15" font-weight="bold" letter-spacing="-.4">Forma Studio</text>
+        <text x="178" y="153" font-size="26" font-weight="bold" letter-spacing="-1">Interview invitation</text>
+        <text x="179" y="179" font-size="16" fill="#5b5960">Product Designer · Remote</text>
+      </g>
+      <path d="M181 199H422M196 212H355" stroke="#ebe6e6" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="446" cy="76" r="25" fill="url(#badge)" stroke="#fff" stroke-width="4" filter="url(#lift)"/>
+      <path d="m441 71 6-4v18" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <path d="M128 178Q128 171 134 173L315 280 141 363Q128 360 128 345Z" fill="url(#sides)"/>
+    <path d="M476 178Q476 171 470 173L289 280 463 363Q476 360 476 345Z" fill="url(#right)"/>
+    <path d="M132 173 302 273 472 173" stroke="#ffa08a" stroke-width="2"/>
+    <path d="M130 355 280 243Q302 226 324 243L474 355Q470 363 459 363H145Q134 363 130 355" fill="#be0a25" opacity=".18"/>
+    <path d="M131 356 281 250Q302 235 323 250L473 356Q469 363 459 363H145Q135 363 131 356Z" fill="url(#flap)"/>
+    <path d="M132 356 281 250Q302 235 323 250L472 356" stroke="#ff8473" stroke-width="2"/>
+    <g filter="url(#lift)">
+      <circle cx="302" cy="269" r="35" fill="#fff"/>
+      <circle cx="302" cy="269" r="31" stroke="#ffddd9"/>
+      <g transform="translate(285 250) scale(.77)" fill="#f0141c">
+        <circle cx="10" cy="13" r="5.25"/><circle cx="34" cy="7" r="6.2"/>
+        <path d="M3.7 40V30a6.3 6.3 0 0 1 12.6 0v9.5c0 5.6 6 8.4 10.1 4.3 1.1-1.1 1.6-2.7 1.6-4.3V24a6.2 6.2 0 0 1 12.4 0v13" stroke="#f0141c" stroke-width="7.3" fill="none" stroke-linecap="round"/>
+      </g>
+    </g>
+  </g>
+  <g fill="#ef132a">
+    <use href="#gleam" transform="translate(94 131) scale(1.24)"/>
+    <use href="#gleam" transform="translate(113 106) scale(.59)"/>
+    <use href="#gleam" transform="translate(539 315) scale(.93)"/>
+    <use href="#gleam" transform="translate(556 290) scale(.45)"/>
+  </g>
+</svg>

@@ -12,8 +12,13 @@ import { criteria, optional } from "./fit.js";
 import { parseSearch, matchesSearch, currencies } from "./talent.js";
 import { installMail } from "./mail.js";
 import { installMatching } from "./matching.js";
+import { installInterviews } from "./interview.js";
+import { installStudio } from "./foloup/studio.js";
+import { installSchedule } from "./interview-schedule.js";
+import { installSpeech, speechAvailable } from "./speech.js";
 import { installReviews } from "./reviews.js";
 import { jobDetails } from "./job-details.js";
+import { isITJob, jobQuery } from "./job-search.js";
 import { expireJobs, migrateFeed, syncJobs, sources } from "./import-jobs.js";
 import { countries, gulf, regionCode, countryOf } from "./regions.js";
 import express from "express";
@@ -109,6 +114,7 @@ for (const [table, columns] of Object.entries({
     years: "INTEGER",
     expected: "INTEGER",
     currency: "TEXT",
+    trialed: "INTEGER",
   },
   jobs: {
     minYears: "INTEGER",
@@ -265,6 +271,10 @@ const auth = (req, res, next) => {
   check(req.user, "Sign in to continue.", 401);
   next();
 };
+// Each recruiter gets one free trial; the card is taken at checkout and first
+// charged when the trial ends.
+const trialDays = 7;
+const entitled = (sub) => ["active", "trialing"].includes(sub.status);
 const isPro = (u) => u?.until > Date.now() && !!recruiter(u.id);
 const pro = (req, res, next) => {
   check(isPro(req.user), "An active recruiter plan is required.", 403);
@@ -339,7 +349,9 @@ app.get("/api/me", async (req, res) => {
     demo,
     google,
     ai: !!env.OPENAI_API_KEY,
+    speech: speechAvailable,
     billing: !!stripe || demo,
+    trialDays,
     privacy: {
       version: noticeVersion,
       operator: env.PRIVACY_OPERATOR || "",
@@ -351,14 +363,14 @@ app.get("/api/me", async (req, res) => {
   if (!u) return res.json(info);
   if (u.sub && !demo && stripe) {
     let sub = await stripe.subscriptions.retrieve(u.sub);
-    u.until =
-      sub.status === "active" ? sub.items.data[0].current_period_end * 1000 : 0;
+    u.until = entitled(sub) ? sub.items.data[0].current_period_end * 1000 : 0;
     run("UPDATE users SET until=? WHERE id=?", u.until, u.id);
   }
   const id = u.id;
   const hiring = recruiter(id);
   res.json({
     ...info,
+    trialDays: u.trialed ? 0 : trialDays,
     offers: offerChoice(db, id),
     alerts: { enabled: alertPreference(db, id), configured: !!deliverAlert },
     recruiterRate: recruiterRate(
@@ -425,21 +437,30 @@ db.function("listed_market", { deterministic: true }, (location, code) =>
       .some((part) => regionCode(part) === code),
   ),
 );
+db.function("it_job", { deterministic: true }, (title, skills) =>
+  Number(isITJob(title, skills)),
+);
 app.get("/api/jobs", (req, res) => {
   const q = req.query,
-    textRegion = regionCode(q.location) || regionCode(q.q),
+    search = jobQuery(q.q),
+    location = q.location || search.location,
+    textRegion = regionCode(location) || regionCode(search.keywords),
     region =
       q.region === "gulf" && gulf.includes(textRegion)
         ? textRegion
         : regionCode(q.region) || q.region || textRegion,
     words = [
-      ...terms(regionCode(q.q) === region && region ? "" : q.q),
       ...terms(
-        regionCode(q.location) === region && region ? "" : q.location,
+        regionCode(search.keywords) === region && region ? "" : search.keywords,
+      ),
+      ...terms(
+        regionCode(location) === region && region ? "" : location,
       ).map((w) => "{location mode} : " + w),
     ];
   const filters = ["active=1"],
     params = [];
+  if (search.it) filters.push("it_job(title,skills)");
+  if (search.remote) filters.push("mode='Remote'");
   if (q.company) {
     filters.push("company=? COLLATE NOCASE");
     params.push(clean(q.company));
@@ -479,13 +500,14 @@ app.get("/api/jobs", (req, res) => {
     }
   let where = " WHERE " + filters.join(" AND ");
   const preferred =
-    !region && !q.location && Object.hasOwn(countries, q.prefer)
+    !region && !location && Object.hasOwn(countries, q.prefer)
       ? q.prefer
       : null;
   const order = preferred
     ? " ORDER BY CASE WHEN country=? OR (country IS NULL AND listed_market(location,?)) THEN 0 WHEN mode='Remote' AND location='Worldwide' THEN 1 ELSE 2 END, "
     : " ORDER BY ";
   res.json({
+    ...(search.it ? { category: "IT" } : {}),
     total: one("SELECT COUNT(*) n FROM jobs" + where, ...params).n,
     jobs: all(
       "SELECT * FROM jobs" +
@@ -832,6 +854,7 @@ app.post("/api/checkout", auth, async (req, res) => {
       409,
     );
   }
+  const trial = plan && !u.trialed;
   const id = token();
   run(
     "DELETE FROM downloads WHERE paid=0 AND created<?",
@@ -867,17 +890,22 @@ app.post("/api/checkout", auth, async (req, res) => {
   if (demo) {
     if (plan)
       run(
-        "UPDATE users SET until=? WHERE id=?",
-        Date.now() + 30 * 86400000,
+        "UPDATE users SET until=?,trialed=1 WHERE id=?",
+        Date.now() + (trial ? trialDays : 30) * 86400000,
         u.id,
       );
     else run("UPDATE downloads SET paid=1 WHERE id=?", id);
-    return res.json({ download: plan ? null : id, amountUSD: amount });
+    return res.json({
+      download: plan ? null : id,
+      amountUSD: amount,
+      trialDays: trial ? trialDays : 0,
+    });
   }
   const session = await stripe.checkout.sessions.create({
     mode: plan ? "subscription" : "payment",
     ...(u.customer ? { customer: u.customer } : { customer_email: u.email }),
     metadata: { uid: u.id, order: plan ? "pro" : id },
+    ...(trial ? { subscription_data: { trial_period_days: trialDays } } : {}),
     line_items: [
       {
         quantity: 1,
@@ -898,14 +926,18 @@ app.post("/api/checkout", auth, async (req, res) => {
   });
   res.json({ url: session.url });
 });
+// A checkout that starts a trial takes the card but no payment yet.
+const settled = (s) =>
+  s.payment_status === "paid" ||
+  (s.metadata?.order === "pro" && s.payment_status === "no_payment_required");
 async function fulfill(s) {
-  if (s.payment_status !== "paid" || !s.metadata?.uid) return;
+  if (!settled(s) || !s.metadata?.uid) return;
   const { uid, order } = s.metadata;
   if (order === "pro") {
     const sub = await stripe.subscriptions.retrieve(s.subscription);
-    if (sub.status === "active")
+    if (entitled(sub))
       run(
-        "UPDATE users SET sub=?,customer=?,until=? WHERE id=?",
+        "UPDATE users SET sub=?,customer=?,until=?,trialed=1 WHERE id=?",
         s.subscription,
         s.customer,
         sub.items.data[0].current_period_end * 1000,
@@ -939,7 +971,7 @@ app.post("/api/confirm", auth, async (req, res) => {
   check(stripe, "Payments disabled");
   const s = await stripe.checkout.sessions.retrieve(clean(req.body.id, 250));
   check(
-    s.metadata.uid === req.user.id && s.payment_status === "paid",
+    s.metadata.uid === req.user.id && settled(s),
     "Payment not confirmed yet. Check your account later.",
   );
   await fulfill(s);
@@ -1105,11 +1137,16 @@ const services = {
 };
 installMail({ ...services, base, env });
 installMatching(services);
+installInterviews(services);
+const { inviteAccess, studioAccess } = installStudio({...services,env,isPro});
+installSchedule({ ...services, studioAccess, base, env });
+installSpeech({...services,inviteAccess});
 installCV({ ...services, base, env });
 installReviews(services);
 app.use("/api", (req, res) =>
   res.status(404).json({ error: "Page not found." }),
 );
+app.use("/talent", express.static("handpick-talent/dist"));
 app.use(express.static("dist"));
 app.use((err, req, res, next) => {
   if (!err.http) console.error(err.name, err.code);

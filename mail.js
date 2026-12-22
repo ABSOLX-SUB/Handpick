@@ -31,11 +31,11 @@ function providers(env) {
     },
   };
 }
-const address = (value) =>
+export const address = (value) =>
   typeof value === "string" &&
   value.length <= 254 &&
   /^[a-z0-9._%+~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value);
-function seal(key, aad, raw) {
+export function seal(key, aad, raw) {
   const iv = randomBytes(12),
     c = createCipheriv("aes-256-gcm", key, iv);
   c.setAAD(Buffer.from(aad));
@@ -46,7 +46,7 @@ function seal(key, aad, raw) {
     c.getAuthTag(),
   ]).toString("base64");
 }
-function unseal(key, aad, data) {
+export function unseal(key, aad, data) {
   const b = Buffer.from(data, "base64"),
     d = createDecipheriv("aes-256-gcm", key, b.subarray(0, 12));
   d.setAAD(Buffer.from(aad));

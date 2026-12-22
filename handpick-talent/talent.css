@@ -1,0 +1,932 @@
+body {
+  margin: 0;
+}
+.work-layout {
+  --rail: 224px;
+  --line: #e2e5ea;
+  --soft: #f5f6f8;
+  --secondary: #626975;
+  --pad: clamp(20px, 2.4vw, 40px);
+  --panel-shadow: 0 2px 4px #1c263104;
+  min-height: 100dvh;
+  background: var(--soft);
+  color: #191d25;
+}
+.work-compact {
+  --rail: 76px;
+}
+.work-body {
+  margin-left: var(--rail);
+}
+.work-rail,
+.work-drawer > div {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: #fff;
+  padding: 0 14px 18px;
+  gap: 24px;
+}
+.work-rail {
+  position: fixed;
+  z-index: 4;
+  inset: 0 auto 0 0;
+  width: var(--rail);
+  border-right: 1px solid var(--line);
+}
+.work-brand,
+.work-bar,
+.work-company,
+.work-crumb,
+.work-title,
+.work-links a,
+.work-footer,
+.work-footer a,
+.work-review,
+.report-controls,
+.report-controls label,
+.job-actions,
+.report-pager {
+  display: flex;
+  align-items: center;
+}
+.work-brand {
+  min-height: 86px;
+  padding: 8px 9px 0;
+  justify-content: space-between;
+}
+.work-compact .work-rail .work-brand {
+  justify-content: center;
+}
+.work-links {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 510;
+  color: #505762;
+}
+.work-links small {
+  font-size: 11px;
+  font-weight: 610;
+  text-transform: uppercase;
+  letter-spacing: 0.075em;
+  margin: 0 12px 7px;
+  color: #6c7482;
+}
+.work-links button,
+.work-links > a {
+  justify-content: flex-start;
+  border-radius: 9px;
+  min-height: 43px;
+  padding: 0 12px;
+  gap: 12px;
+  text-align: left;
+}
+.work-links button:hover,
+.work-links > a:hover,
+.work-bar > button:not(.btn):hover,
+.job-actions button:hover,
+.report-pager button:hover,
+.report-download:hover {
+  background: #f6f7fa;
+}
+.work-links button[aria-current="page"] {
+  color: #c61020;
+  background: #ffeded;
+  font-weight: 620;
+}
+.work-links button:last-child svg {
+  color: var(--accent);
+}
+.work-links-bottom {
+  margin-top: auto;
+}
+.work-links-bottom > a:first-of-type {
+  margin-top: 6px;
+}
+.work-preview {
+  margin: 0 0 4px;
+  border: 1px solid #f0deda;
+  border-radius: 12px;
+  background: linear-gradient(118deg, #fff3f1, #fff9f6);
+  padding: 15px;
+  font-size: 13px;
+}
+.work-preview strong {
+  color: #20242c;
+  font-weight: 620;
+}
+.work-preview p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 6px 0 10px;
+  font-weight: 430;
+  color: #6f5a58;
+}
+.work-preview a {
+  color: #c81324;
+  gap: 6px;
+  font-weight: 610;
+}
+.work-compact .work-rail .work-links > * {
+  justify-content: center;
+}
+.work-bar {
+  background: white;
+  min-height: 72px;
+  padding: 10px var(--pad);
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.work-rail-toggle,
+.work-mobile-toggle,
+.work-brand > button {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  color: #494f5b;
+  border-radius: 8px;
+}
+.work-mobile-toggle {
+  display: none;
+}
+.work-company {
+  gap: 10px;
+  min-width: 0;
+  font-size: 14px;
+}
+.work-company > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex: none;
+  background: #24262c;
+  color: #fff;
+  font-weight: 660;
+  font-size: 18px;
+}
+.work-company b {
+  font-weight: 610;
+}
+.work-company small {
+  color: var(--secondary);
+  font-size: 12px;
+}
+.work-company div {
+  min-width: 0;
+}
+.work-company b,
+.work-company small {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.work-company .demo-tag {
+  flex: none;
+  margin-left: 4px;
+  font-size: 11px;
+  line-height: 22px;
+}
+.work-layout .btn {
+  border-radius: 9px;
+  gap: 9px;
+  height: 42px;
+  padding: 0 17px;
+  font-size: 14px;
+  font-weight: 560;
+}
+.work-layout .mailbox-button {
+  margin-left: auto;
+  height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+  flex: none;
+}
+.work-bar .avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
+  flex: none;
+}
+.work-layout .dash {
+  width: 100%;
+  max-width: 1450px;
+  margin: auto;
+  padding: 26px var(--pad) 22px;
+}
+.work-title {
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.work-title h1 {
+  font-size: clamp(29px, 2.4vw, 36px);
+  font-weight: 635;
+  letter-spacing: -0.055em;
+  line-height: 1.2;
+  margin: 0;
+  text-align: left;
+}
+.work-crumb {
+  font-size: 13px;
+  gap: 7px;
+  margin-bottom: 6px;
+  color: var(--secondary);
+}
+.work-crumb svg {
+  color: #969eaa;
+}
+.work-title > .btn {
+  align-self: flex-end;
+}
+.work-footer {
+  border-top: 1px solid var(--line);
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 18px 0 0;
+  margin-top: 32px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.work-footer a {
+  gap: 5px;
+}
+.work-footer .platform-credit {
+  margin-left: auto;
+  font-size: inherit;
+  color: inherit;
+}
+.work-stats,
+.work-lower {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.work-stats button,
+.work-layout .dashpanel,
+.hiring-table,
+.work-layout .reviewai {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--panel-shadow);
+}
+.work-stats button {
+  gap: 14px;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 20px;
+  position: relative;
+}
+.work-stats button:hover {
+  border-color: #edaaaf;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px #29273208;
+}
+.work-stats i {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+}
+.work-stats small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--secondary);
+}
+.work-stats b {
+  display: block;
+  line-height: 1.1;
+  font-size: 29px;
+  letter-spacing: -0.06em;
+  margin-top: 5px;
+}
+.work-stats button > svg {
+  margin-left: auto;
+  align-self: flex-start;
+  color: #9aa0aa;
+}
+.work-stats button:hover > svg {
+  color: var(--accent);
+}
+.work-layout .dashpanel {
+  padding: 21px;
+}
+.work-lower {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin: 20px 0 0;
+}
+.work-lower .panelhead {
+  padding-bottom: 16px;
+}
+.work-lower h3,
+.report-controls h2 {
+  font-size: 19px;
+  font-weight: 620;
+  letter-spacing: -0.04em;
+  line-height: 1.3;
+  margin: 0;
+}
+.work-lower .panelhead button {
+  font-size: 13px;
+  min-height: 32px;
+  font-weight: 510;
+}
+.work-lower .dashline {
+  padding: 10px 0;
+}
+.work-lower .dashline:last-child {
+  padding-bottom: 0;
+}
+.work-lower .ht-face {
+  width: 37px;
+  height: 37px;
+}
+.work-lower .dashitem b,
+.hiring-table .dashitem b {
+  font-size: 14px;
+  letter-spacing: -0.022em;
+}
+.work-lower .dashitem small,
+.hiring-table .dashitem small {
+  font-size: 12px;
+  color: var(--secondary);
+}
+.work-review {
+  border-radius: 10px;
+  padding: 14px;
+  gap: 10px;
+  background: linear-gradient(115deg, #fff1ef, #fff7f4);
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.work-review > svg {
+  color: var(--accent);
+}
+.work-review small {
+  font-size: 12px;
+  margin-top: 3px;
+}
+.work-review .btn {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 0 12px;
+  height: 36px;
+}
+.work-review .btn svg {
+  width: 15px;
+}
+.work-post {
+  max-width: 830px;
+  margin: auto;
+}
+.work-post > a {
+  font-size: 13px;
+}
+.work-layout .dash > .fine {
+  margin: 16px 0;
+  font-size: 13px;
+}
+.work-drawer {
+  position: fixed;
+  border: none;
+  padding: 0;
+  margin: 0;
+  max-height: 100dvh;
+  height: 100dvh;
+  width: min(85vw, 270px);
+  max-width: none;
+  border-radius: 0;
+  inset: 0 auto auto 0;
+}
+.work-drawer > div {
+  height: 100%;
+}
+.work-drawer::backdrop {
+  background: #161a2459;
+}
+
+/* Job performance */
+.hiring-table {
+  font-size: 14px;
+  min-width: 0;
+}
+.report-sort {
+  display: none;
+}
+.report-controls {
+  padding: 18px 21px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.report-controls h2 {
+  margin-right: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.report-controls h2 small {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  height: 23px;
+  min-width: 23px;
+  padding: 0 6px;
+  background: #f0f1f4;
+  color: var(--secondary);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.report-controls label {
+  margin: 0;
+  position: relative;
+  width: clamp(162px, 16vw, 250px);
+  font-weight: 400;
+}
+.report-controls label svg {
+  position: absolute;
+  left: 11px;
+  color: #747c89;
+}
+.report-controls input[type="search"],
+.report-controls select,
+.report-download,
+.report-pager button {
+  margin: 0;
+  border: 1px solid #dce0e6;
+  height: 38px;
+  border-radius: 8px;
+  font-size: 13px;
+  background-color: white;
+  padding: 0 12px;
+  font-weight: 510;
+}
+.report-controls input[type="search"] {
+  padding: 0 8px 0 35px;
+  width: 100%;
+  font-weight: 410;
+}
+.report-controls select {
+  width: auto;
+  cursor: pointer;
+  padding: 0 8px;
+}
+.hiring-table table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.hiring-table th,
+.hiring-table td {
+  text-align: left;
+  border-top: 1px solid #e9ebef;
+  padding: 0 8px;
+  height: 68px;
+  vertical-align: middle;
+}
+.hiring-table th {
+  background: #f7f8fa;
+  font-size: 12px;
+  font-weight: 560;
+  color: #59616e;
+  height: 42px;
+}
+.hiring-table th button {
+  gap: 5px;
+  min-height: 38px;
+}
+.hiring-table th button svg {
+  color: #929aa5;
+}
+.hiring-table th:first-child,
+.hiring-table td:first-child {
+  width: 36%;
+  padding-left: 21px;
+}
+.hiring-table th:nth-child(2) {
+  width: 14%;
+}
+.hiring-table th:nth-child(3) {
+  width: 19%;
+}
+.hiring-table th:last-child,
+.hiring-table td:last-child {
+  width: 155px;
+  text-align: right;
+  padding-right: 21px;
+}
+.hiring-table th:last-child {
+  padding-right: 30px;
+}
+.hiring-table .jobline:hover {
+  background: #fcfcfd;
+}
+.hiring-table .jobline:last-child td:first-child {
+  border-bottom-left-radius: 14px;
+}
+.hiring-table .jobline:last-child td:last-child {
+  border-bottom-right-radius: 14px;
+}
+.hiring-table .dashitem {
+  width: 100%;
+  gap: 12px;
+  padding: 10px 0;
+}
+.hiring-table .dashitem .job-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}
+.hiring-table .dashitem b {
+  display: block;
+  line-height: 1.35;
+}
+.hiring-table .liveflag {
+  font-size: 11px;
+  line-height: 23px;
+  font-weight: 580;
+}
+.job-count,
+.job-saved {
+  font-weight: 540;
+  font-variant-numeric: tabular-nums;
+}
+.job-count {
+  min-height: 40px;
+  gap: 12px;
+}
+.job-count > i {
+  background: #eef0f4;
+  width: clamp(46px, 5vw, 90px);
+  height: 5px;
+  border-radius: 10px;
+}
+.job-count > i i {
+  display: block;
+  height: 100%;
+  background: #ef5460;
+  border-radius: inherit;
+}
+.job-count span,
+.job-saved span {
+  display: none;
+}
+.job-actions {
+  justify-content: flex-end;
+  gap: 6px;
+}
+.job-actions > button,
+.job-actions .copy-job,
+.report-pager button {
+  min-width: 0;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  padding: 0;
+  border-radius: 8px;
+  color: #515965;
+}
+.job-actions > button[title="Review resumes"] {
+  color: var(--accent);
+}
+.job-actions .copy-job span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.job-actions .copy-fallback {
+  text-align: left;
+}
+.report-empty {
+  border-top: 1px solid var(--line);
+  padding: 44px 15px;
+  text-align: center;
+  color: var(--secondary);
+}
+.report-empty button {
+  display: block;
+  color: var(--accent);
+  margin: 10px auto 0;
+}
+.report-pager {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding: 12px 20px;
+  gap: 8px;
+}
+.report-pager span {
+  font-size: 12px;
+  margin-right: auto;
+  color: var(--secondary);
+}
+@media (max-width: 1200px) {
+  .work-stats {
+    gap: 12px;
+  }
+  .work-stats button {
+    padding: 16px 14px;
+    gap: 10px;
+  }
+  .work-stats button > svg {
+    display: none;
+  }
+  .work-stats i {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .work-lower {
+    gap: 14px;
+  }
+  .work-layout .dashpanel {
+    padding: 17px;
+  }
+  .hiring-table th:first-child,
+  .hiring-table td:first-child {
+    width: 33%;
+    padding-left: 15px;
+  }
+  .hiring-table th:last-child,
+  .hiring-table td:last-child {
+    width: 140px;
+    padding-right: 12px;
+  }
+  .hiring-table th:last-child {
+    padding-right: 21px;
+  }
+  .report-controls {
+    padding: 15px;
+  }
+}
+@media (max-width: 1000px) {
+  .work-rail,
+  .work-rail-toggle {
+    display: none;
+  }
+  .work-mobile-toggle {
+    display: inline-flex;
+  }
+  .work-body {
+    margin-left: 0;
+  }
+  .work-bar {
+    gap: 10px;
+  }
+}
+@media (max-width: 790px) {
+  .work-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .work-stats button > svg {
+    display: block;
+  }
+  .work-lower {
+    grid-template-columns: 1fr;
+  }
+  .report-controls label {
+    width: 170px;
+  }
+  .hiring-table th:first-child,
+  .hiring-table td:first-child {
+    width: 31%;
+  }
+  .hiring-table th:last-child,
+  .hiring-table td:last-child {
+    width: 134px;
+  }
+  .hiring-table th:nth-child(3) {
+    width: 18%;
+  }
+  .job-count > i {
+    width: 38px;
+  }
+}
+@media (max-width: 720px) {
+  .work-layout {
+    --pad: 15px;
+  }
+  .work-layout .dash {
+    padding-top: 19px;
+  }
+  .work-title {
+    margin-bottom: 18px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .work-title h1 {
+    font-size: 27px;
+  }
+  .work-title .btn {
+    height: 40px;
+    font-size: 13px;
+    padding: 0 14px;
+  }
+  .work-bar {
+    padding: 10px 12px;
+    min-height: 62px;
+  }
+  .work-layout .mailbox-button {
+    font-size: 12px;
+    padding: 0 11px;
+    gap: 6px;
+  }
+  .work-stats {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .work-stats button {
+    padding: 13px 10px;
+  }
+  .work-stats button > svg {
+    display: none;
+  }
+  .work-stats small {
+    font-size: 12px;
+  }
+  .work-stats b {
+    font-size: 24px;
+  }
+  .work-stats i {
+    width: 32px;
+    height: 32px;
+  }
+  .work-stats i svg {
+    width: 18px;
+  }
+  .report-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 13px;
+  }
+  .report-download {
+    grid-area: 1/2;
+    justify-self: end;
+  }
+  .report-controls label {
+    width: 100%;
+    min-width: 0;
+  }
+  .hiring-table table,
+  .hiring-table tbody {
+    display: block;
+  }
+  .hiring-table thead {
+    display: none;
+  }
+  .report-controls .report-sort {
+    grid-column: 1/-1;
+    display: block;
+    width: 100%;
+  }
+  .hiring-table .jobline {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 8px;
+    border-top: 1px solid var(--line);
+    padding: 13px;
+  }
+  .hiring-table .jobline td,
+  .hiring-table .jobline td:first-child,
+  .hiring-table .jobline td:last-child {
+    padding: 0;
+    height: auto;
+    width: auto;
+    display: block;
+    border: none;
+  }
+  .hiring-table .jobline td:first-child {
+    grid-column: 1/3;
+  }
+  .hiring-table .jobline td:nth-child(2) {
+    text-align: right;
+    align-self: start;
+  }
+  .hiring-table .dashitem {
+    gap: 9px;
+    padding: 0;
+  }
+  .job-count,
+  .job-saved {
+    display: flex;
+    text-align: left;
+    flex-direction: column;
+    gap: 0;
+    align-items: flex-start;
+    font-size: 14px;
+  }
+  .job-count span,
+  .job-saved span {
+    display: block;
+    color: var(--secondary);
+    font-size: 11px;
+    font-weight: 430;
+  }
+  .job-count i {
+    display: none;
+  }
+  .job-actions {
+    gap: 4px;
+  }
+  .job-actions .copy-fallback {
+    right: -76px;
+  }
+  .work-lower {
+    margin-top: 14px;
+  }
+  .work-footer {
+    gap: 14px;
+  }
+  .work-footer .platform-credit {
+    margin: 0;
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 520px) {
+  .work-bar .work-company > span:first-child {
+    display: none;
+  }
+  .work-bar {
+    gap: 7px;
+    padding-inline: 9px;
+  }
+  .work-company b {
+    font-size: 13px;
+  }
+  .work-company small {
+    font-size: 11px;
+  }
+  .work-title {
+    display: block;
+  }
+  .work-title .btn {
+    margin-top: 13px;
+  }
+  .work-layout .dashpanel {
+    padding: 14px;
+  }
+  .work-review .btn {
+    margin: 0;
+  }
+  .work-layout .mailbox-button {
+    gap: 0;
+    font-size: 0;
+    padding: 0;
+    width: 38px;
+  }
+  .work-bar .mailbox-button svg:not(:first-child) {
+    display: none;
+  }
+  .work-stats button {
+    gap: 8px;
+  }
+}
+@media (max-width: 385px) {
+  .work-layout {
+    --pad: 10px;
+  }
+  .work-company {
+    gap: 4px;
+  }
+  .work-company .demo-tag {
+    font-size: 10px;
+    padding: 0 6px;
+  }
+  .work-stats i {
+    width: 26px;
+    height: 30px;
+  }
+  .work-stats small {
+    font-size: 11px;
+  }
+  .work-stats button {
+    padding: 11px 7px;
+  }
+  .work-title h1 {
+    font-size: 24px;
+  }
+  .hiring-table .jobline,
+  .report-controls {
+    padding: 11px 9px;
+  }
+  .report-controls h2 {
+    font-size: 16px;
+    gap: 4px;
+  }
+  .job-actions > button,
+  .job-actions .copy-job {
+    width: 32px;
+  }
+}

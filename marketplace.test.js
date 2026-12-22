@@ -141,27 +141,226 @@ test("ATS examples print in order with selectable work history and no photos", a
     await browser.close();
   }
 });
+const click = (p, s) => p.getByText(s, { exact: true }).first().click();
+const wait = (p, s) => p.getByText(s, { exact: true }).first().waitFor();
+
+async function startMarket(t, port) {
+  const base = "http://127.0.0.1:" + port + "/";
+  const server = spawn(process.execPath, ["server.js"], {
+    env: {
+      ...process.env,
+      PORT: String(port),
+      BASE_URL: base.slice(0, -1),
+      NODE_ENV: "test",
+      DEMO: "true",
+      OPENAI_API_KEY: "",
+      GOOGLE_CLIENT_ID: "",
+    },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  t.after(() => server.kill());
+  await new Promise((r) => server.stdout.once("data", r));
+  const b = await chromium.launch({ channel: "chrome" });
+  t.after(() => b.close());
+  const post = (page, route, data) =>
+    page.request.post(base + "api/" + route, { data });
+  // Read the real checkout response before the new document replaces the page.
+  async function subscribe(page, expectedUSD) {
+    let paid;
+    await page.route(
+      base + "api/checkout",
+      async (route) => {
+        const response = await route.fetch();
+        paid = await response.json();
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    await click(page, "Start 7-day free trial");
+    await page.waitForURL(base + "talent/#company");
+    assert.equal(paid.amountUSD, expectedUSD);
+    assert.equal(paid.trialDays, 7);
+  }
+  return { base, b, post, subscribe };
+}
+test(
+  "Handpick search and Sri Lankan recruiter checkout open the right sites",
+  { timeout: 25000 },
+  async (t) => {
+    const { base, b, post, subscribe } = await startMarket(t, 4189);
+    const p = await b.newPage();
+    p.setDefaultTimeout(7500);
+    await p.goto(base);
+    assert.doesNotMatch(await p.locator("header").innerText(), /Find talent/i);
+    await click(p, "IT jobs");
+    await p.waitForURL(base + "#jobs?q=IT");
+    await p.locator(".jobs.inner .jobtitle").first().waitFor();
+    await wait(p, "Frontend Engineer");
+    await wait(p, "Backend Engineer");
+    assert.match(
+      await p.locator(".jobs .heading h2").innerText(),
+      /open IT roles/,
+    );
+    assert.doesNotMatch(
+      await p.locator(".jobgrid").innerText(),
+      /Marketing Manager|Sales Executive|Content Writer/,
+    );
+    await p.goto(base);
+    await p.locator('footer a[href="/talent/"]').click();
+    await p.waitForURL(base + "talent/");
+    await p.locator(".ht-hero").waitFor();
+    assert.doesNotMatch(
+      await p.locator("body").innerText(),
+      /job seekers|Handpick jobs|Open dashboard/i,
+    );
+    await p.getByLabel("Next step").click();
+    await p.locator(".ht-panel").getByText("Ryan Cooper").waitFor();
+    await click(p, "Why this match?");
+    await p.locator(".ht-sample").getByText("React").waitFor();
+    await p.getByLabel("Try a sample role").selectOption("2");
+    await p
+      .locator(".ht-missing")
+      .getByText(/Copywriting/)
+      .waitFor();
+    await p.getByLabel("Try a sample role").selectOption("0");
+    await click(p, "Review resumes");
+    await p.locator(".ht-proof").first().waitFor();
+    assert.equal(await p.locator(".ht-proof").count(), 4);
+    await click(p, "Compare 12 sample profiles");
+    await p.locator(".ht-ranked").waitFor();
+    for (const width of [320, 375, 768, 1024, 1440]) {
+      await p.setViewportSize({ width, height: 840 });
+      const layout = await p.evaluate(() => {
+        const panel = document
+          .querySelector(".ht-panel")
+          .getBoundingClientRect();
+        const gallery = document
+          .querySelector(".ht-gallery")
+          .getBoundingClientRect();
+        return {
+          end: panel.bottom,
+          start: gallery.top,
+          scroll: document.documentElement.scrollWidth,
+        };
+      });
+      assert.ok(
+        layout.end <= layout.start,
+        "Step panel overlaps the step tabs at " + width + " " + JSON.stringify(layout),
+      );
+      assert.ok(
+        layout.scroll <= width,
+        "Match preview overflows at " + width + " " + JSON.stringify(layout),
+      );
+    }
+    await p.locator(".ht-ranked select").selectOption("1");
+    const contact = await p.locator(".ht-sample-row b").innerText();
+    await click(p, "Preview outreach");
+    await p
+      .locator(".ht-sample")
+      .getByText("Hi " + contact.split(" ")[0] + ",")
+      .waitFor();
+    assert.doesNotMatch(await p.locator("body").innerText(), /\$(100|250)/);
+    await click(p, "Explore demo");
+    await wait(p, "Company dashboard");
+    await p.getByRole("button", { name: "Collapse sidebar" }).click();
+    await p.getByRole("button", { name: "Expand sidebar" }).click();
+    await p.locator(".work-stats").getByText("Active jobs").click();
+    await p.getByRole("heading", { name: "Job posts", exact: true }).waitFor();
+    assert.equal(
+      await p.getByLabel("Filter job status").inputValue(),
+      "active",
+    );
+    await p.locator(".work-rail").getByText("Overview").click();
+    await p.locator(".work-stats").getByText("Applications").click();
+    await p.locator(".fit-card").first().waitFor();
+    assert.equal(await p.locator(".fit-card").count(), 9);
+    await p.locator(".work-rail").getByText("Overview").click();
+    await p.locator("th").getByText("Job title").click();
+    assert.equal(
+      await p.locator(".jobline b").first().innerText(),
+      "Data Analyst",
+    );
+    await p.getByLabel("Filter job status").selectOption("closed");
+    await click(p, "Clear filters");
+    await p.getByLabel("Search job posts").fill("Frontend");
+    assert.equal(await p.locator(".jobline").count(), 1);
+    const report = p.waitForEvent("download");
+    await p.getByLabel("Export job report").click();
+    const stream = await (await report).createReadStream();
+    let csv = "";
+    for await (const chunk of stream) csv += chunk;
+    assert.match(
+      csv,
+      /"Frontend Engineer","Colombo","Remote","Active","2","0"/,
+    );
+    assert.doesNotMatch(csv, /Data Analyst/);
+    await p.getByLabel("Review resumes for Frontend Engineer").click();
+    assert.equal(
+      await p.locator('.cv-criteria [name="mode"]').inputValue(),
+      "Remote",
+    );
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.getByLabel("Open navigation").click();
+    await p.locator(".work-drawer").getByText("Job posts").click();
+    await p.getByLabel("Sort job posts").selectOption("title:1");
+    await p.locator(".job-count").first().click();
+    assert.equal(await p.getByLabel("Filter by job").inputValue(), "4");
+    await p.setViewportSize({ width: 1280, height: 820 });
+    await p.getByRole("link", { name: "Handpick Talent", exact: true }).click();
+    await click(p, "Sign in");
+    await wait(p, "Company sign-in");
+    assert.doesNotMatch(await p.locator("dialog").innerText(), /job seeker/i);
+    await click(p, "Recruiter demo");
+    await wait(p, "Your hiring profile");
+    assert.doesNotMatch(
+      await p.locator("body").innerText(),
+      /job seeker|Find jobs|Resume builder|\$(100|250)/i,
+    );
+    await p.locator("input[name=company]").fill("Studio Test");
+    await p.locator("input[name=title]").fill("Hiring lead");
+    await p.locator("input[name=location]").fill("Galle, Sri Lanka");
+    await click(p, "Save profile");
+    await wait(p, "$100");
+    assert.equal(await p.locator(".plan").count(), 1);
+    await click(p, "Edit company location");
+    await p.locator("input[name=location]").fill("Kandy, Sri Lanka");
+    await click(p, "Save changes");
+    await wait(p, "$100");
+    await p
+      .locator(".rate-context")
+      .filter({ hasText: /Kandy, Sri Lanka/ })
+      .waitFor();
+    assert.equal(await p.locator(".plan").count(), 1);
+    await p.close();
+    // A Sri Lankan company gets its local quote even with an overseas device.
+    const domestic = await b.newPage({ timezoneId: "Asia/Dubai" });
+    domestic.setDefaultTimeout(7500);
+    assert.equal(
+      (await post(domestic, "demo", { recruiter: false })).status(),
+      200,
+    );
+    const company = await post(domestic, "recruiter", {
+      name: "Case B",
+      company: "Island Lab",
+      title: "Hiring lead",
+      location: "Galle, Sri Lanka",
+    });
+    assert.equal(company.status(), 200);
+    await domestic.goto(base + "#pricing");
+    await wait(domestic, "$100");
+    assert.doesNotMatch(await domestic.locator("body").innerText(), /\$250/);
+    await click(domestic, "Start free trial");
+    await wait(domestic, "$100 / month");
+    await subscribe(domestic, 100);
+    await wait(domestic, "Company dashboard");
+    await domestic.close();
+  },
+);
 test(
   "job, profile, inbox, billing and PDF flows",
   { timeout: 65000 },
   async (t) => {
-    const base = "http://127.0.0.1:4179/";
-    const server = spawn(process.execPath, ["server.js"], {
-      env: {
-        ...process.env,
-        PORT: "4179",
-        BASE_URL: base.slice(0, -1),
-        NODE_ENV: "test",
-        DEMO: "true",
-        OPENAI_API_KEY: "",
-        GOOGLE_CLIENT_ID: "",
-      },
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    t.after(() => server.kill());
-    await new Promise((r) => server.stdout.once("data", r));
-    const b = await chromium.launch({ channel: "chrome" });
-    t.after(() => b.close());
+    const { base, b, post, subscribe } = await startMarket(t, 4179);
     const [p, r] = await Promise.all([b.newPage(), b.newPage()]);
     let errors = [];
     for (const page of [p, r]) {
@@ -176,8 +375,6 @@ test(
           errors.push(m.text());
       });
     }
-    const click = (p, s) => p.getByText(s, { exact: true }).first().click();
-    const wait = (p, s) => p.getByText(s, { exact: true }).first().waitFor();
     const fill = async (p, data) => {
       for (const [k, v] of Object.entries(data))
         await p.locator('form [name="' + k + '"]').fill(v);
@@ -577,7 +774,7 @@ test(
     await click(r, "Save profile");
     await wait(r, "$250");
     assert.doesNotMatch(await r.locator("body").innerText(), /\$100/);
-    await click(r, "Subscribe");
+    await click(r, "Start free trial");
     await wait(r, "$250 / month");
     assert.equal(
       (
@@ -587,11 +784,10 @@ test(
       ).status(),
       409,
     );
-    const payment = r.waitForResponse(
-      (response) => response.url() === base + "api/checkout",
-    );
-    await click(r, "Simulate payment");
-    assert.equal((await (await payment).json()).amountUSD, 250);
+    await subscribe(r, 250);
+    await r
+      .getByRole("link", { name: "Handpick Talent", exact: true })
+      .waitFor();
     await wait(r, "Company dashboard");
     await click(r, "Post a job");
     await fill(r, {
@@ -609,8 +805,6 @@ test(
     await click(r, "Publish job");
     await wait(r, "Job published.");
     assert.equal((await json(r, "talent?q=BIM")).length, 0);
-    const post = (page, route, data) =>
-      page.request.post(base + "api/" + route, { data });
     const posted = (await json(r, "me")).posted[0];
     const job = posted.id;
     assert.match(posted.shareKey, /^[a-f0-9]{24}$/);
@@ -670,7 +864,14 @@ test(
     );
     assert.equal((await json(r, "talent?q=showrooms&years=7")).length, 0);
     await r.goto(base + "#talent");
-    await click(r, "Send invitation");
+    await r.waitForURL(base + "talent/#company?tab=talent");
+    await r.getByLabel("Search candidates").fill("BIM");
+    await r
+      .locator(".fit-card")
+      .filter({ hasText: "BIM" })
+      .getByText("View profile")
+      .first()
+      .click();
     await fill(r, { message: "Come join Paris Lab" });
     await r.locator("dialog form button").click();
     await wait(r, "Invitation sent to their Handpick inbox.");
@@ -703,6 +904,7 @@ test(
     );
     assert.equal((await json(r, "me")).applicants.length, 1);
     await r.goto(base + "#company");
+    await r.waitForURL(base + "talent/#company");
     await wait(r, "Company dashboard");
     const result = await (
       await post(r, "match", { job, pool: "applicants" })
@@ -750,7 +952,7 @@ test(
     assert.ok((await post(r, "cv/clear", { ids: req.ids })).ok());
     assert.equal((await post(r, "cv/review", req)).status(), 404);
     assert.equal(result.rows[0].km, 30);
-    await r.goto(base + "#company?tab=applicants");
+    await r.goto(base + "talent/#company?tab=applicants");
     await click(r, "Find best fit");
     await wait(r, "AI best fit");
     await wait(r, "LKR 230,000 / mo");
@@ -758,7 +960,7 @@ test(
     await r.locator('[name="currency"]').selectOption("USD");
     await click(r, "Apply and compare");
     await wait(r, "Different currency");
-    await r.goto(base + "#company?tab=talent");
+    await r.goto(base + "talent/#company?tab=talent");
     await r.getByLabel("Search candidates").fill("Revit 5+ years");
     await r.locator(".fit-card").first().waitFor();
     await click(r, "Find best fit");
@@ -777,14 +979,14 @@ test(
     await click(p, "Clear search");
     assert.equal(await p.locator(".fit-card").count(), 12);
     await p.getByLabel("Filter by job").selectOption("2");
-    await wait(p, "Ravi Perera");
+    await wait(p, "Ryan Cooper");
     await p.getByText(/Remote role. Distance ignored/).waitFor();
     await p.locator(".winner .fit-contact .primary").click();
     await click(p, "Connect Gmail");
     const compose = p.locator("dialog .mail-draft");
     assert.match(
       await compose.locator("textarea").inputValue(),
-      /Hi Ravi.*React/s,
+      /Hi Ryan.*React/s,
     );
     await compose.getByText("Ask a question").click();
     assert.match(
@@ -808,7 +1010,7 @@ test(
       (await post(r, "mail/send", { target: "seeker", job })).status(),
       409,
     );
-    await p.goto(base + "#company?tab=ai");
+    await p.goto(base + "talent/#company?tab=ai");
     const filters = p.locator(".cv-criteria");
     const years = filters.locator("[name=minYears]");
     const mode = filters.locator("[name=mode]");
@@ -918,7 +1120,12 @@ test(
       "companies",
       "companies?name=Paris%20Lab",
     ]) {
-      await p.goto(base + "#" + route);
+      await p.goto(
+        base +
+          (route.split("?")[0] === "company" ? "talent/" : "") +
+          "#" +
+          route,
+      );
       for (const w of [320, 375, 768, 1024, 1440]) {
         await p.setViewportSize({ width: w, height: 820 });
         await p.waitForTimeout(70);
@@ -937,7 +1144,8 @@ test(
         assert.equal(bad, null, route + " overflows at " + w);
       }
     }
-    assert.ok((await post(r, "jobs/" + job + "/close", {})).ok());
+    const closing = await post(r, "jobs/" + job + "/close", {});
+    assert.equal(closing.status(), 200, await closing.text());
     await visitor.reload();
     await wait(visitor, "Applications closed");
     assert.equal(
@@ -959,27 +1167,6 @@ test(
     await visitor.goto(base + "#job?ref=" + "0".repeat(24));
     await wait(visitor, "Job unavailable");
     await visitor.close();
-    // A Sri Lankan company gets its local quote even with an overseas device.
-    const domestic = await b.newPage({ timezoneId: "Asia/Dubai" });
-    domestic.setDefaultTimeout(7500);
-    await post(domestic, "demo", { recruiter: false });
-    await post(domestic, "recruiter", {
-      name: "Case B",
-      company: "Island Lab",
-      title: "Hiring lead",
-      location: "Galle, Sri Lanka",
-    });
-    await domestic.goto(base + "#pricing");
-    await wait(domestic, "$100");
-    assert.doesNotMatch(await domestic.locator("body").innerText(), /\$250/);
-    await click(domestic, "Subscribe");
-    await wait(domestic, "$100 / month");
-    const domesticPayment = domestic.waitForResponse(
-      (r) => r.url() === base + "api/checkout",
-    );
-    await click(domestic, "Simulate payment");
-    assert.equal((await (await domesticPayment).json()).amountUSD, 100);
-    await domestic.close();
     assert.deepEqual(errors, []);
   },
 );
@@ -1181,3 +1368,482 @@ test("Only the applicable recruiter rate is returned", () => {
     });
   assert.equal(recruiterRate(""), null);
 });
+
+test(
+  "Interview calendar, preview, booking isolation and cancellation",
+  { timeout: 35000 },
+  async (t) => {
+    const { base, b, post } = await startMarket(t, 4199);
+    const p = await b.newPage({ timezoneId: "Asia/Colombo" });
+    p.setDefaultTimeout(6000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(base + "talent/#company?tab=interviews&mode=call");
+    await wait(p, "Schedule an interview");
+    for (const width of [320, 390, 768, 1024, 1280, 1440]) {
+      await p.setViewportSize({ width, height: 920 });
+      assert.deepEqual(
+        await p
+          .locator(".sc-paper,.sc-when,.sc-who,.sc-time,.sc-header,.sc-days")
+          .evaluateAll((els) =>
+            els
+              .filter((e) => e.scrollWidth > e.clientWidth + 1)
+              .map((e) => e.className),
+          ),
+        [],
+        String(width),
+      );
+    }
+    await p.getByRole("button", { name: "Connections", exact: true }).click();
+    await click(p, "Disconnect Zoom");
+    await click(p, "Done");
+    await p.getByRole("button", { name: "Zoom", exact: true }).click();
+    await p
+      .locator(".sc-header")
+      .getByRole("button", { name: "Connect Zoom" })
+      .click();
+    await p.getByRole("dialog").getByText("Connect Zoom").click();
+    await click(p, "Done");
+    await p.getByLabel("Next month").click();
+    await p.locator(".sc-days").getByText("10", { exact: true }).click();
+    const date = await p.getByLabel("Date", { exact: true }).inputValue();
+    assert.equal(date.slice(-2), "10");
+    await p.getByLabel("Start time").fill("13:15");
+    await p.getByLabel("Duration").selectOption("45");
+    await p.getByLabel("Choose from Handpick").selectOption("0");
+    assert.equal(
+      await p.getByLabel("Candidate name").inputValue(),
+      "Emma Carter",
+    );
+    await p.getByLabel(/Invitation note/).fill("Discuss your portfolio.");
+    await click(p, "Preview email");
+    await p
+      .getByRole("dialog")
+      .getByText(/Discuss your portfolio/)
+      .waitFor();
+    await p.getByRole("button", { name: "Close", exact: true }).click();
+    await click(p, "Schedule demo interview");
+    await p.getByText(/Demo interview scheduled/).waitFor();
+    await p.reload();
+    await wait(p, "View invite");
+    const api = "studio/calendar/";
+    const agenda = async (page) =>
+      (await (await page.request.get(base + "api/" + api + "agenda")).json())
+        .records;
+    const [r] = await agenda(p);
+    assert.equal(r.state, "demo");
+    assert.equal(r.link, null);
+    assert.equal(r.provider, "zoom");
+    assert.equal(r.ends - r.starts, 45 * 60000);
+    assert.equal(new Date(r.starts).toISOString(), date + "T07:45:00.000Z");
+    const other = await b.newPage();
+    assert.deepEqual(await agenda(other), []);
+    const cancel = api + r.id + "/cancel";
+    assert.equal((await post(other, cancel, {})).status(), 404);
+    assert.equal(
+      (
+        await post(p, api + "book", {
+          ...r,
+          demo: true,
+          duration: 30,
+          date,
+          time: "13:30",
+        })
+      ).status(),
+      409,
+    );
+    await p.locator(".sc-agenda").getByText("Cancel", { exact: true }).click();
+    await click(p, "Cancel interview");
+    await wait(p, "Demo interview canceled.");
+    assert.deepEqual(await agenda(p), []);
+    await p.getByRole("button", { name: "Microsoft Teams" }).click();
+    await p.getByLabel("Choose from Handpick").selectOption("1");
+    await click(p, "Preview email");
+    await p
+      .getByRole("dialog")
+      .getByText(/Outlook Calendar formats/)
+      .waitFor();
+    await p.getByRole("button", { name: "Close", exact: true }).click();
+    await click(p, "Schedule demo interview");
+    await wait(p, "View invite");
+    assert.equal((await agenda(p))[0].provider, "teams");
+    assert.deepEqual(errors, []);
+  },
+);
+test(
+  "Talent interview examples, reviewed transcripts and shared-tab capture",
+  { timeout: 60000 },
+  async (t) => {
+    const { base, b, post } = await startMarket(t, 4197);
+    const p = await b.newPage({ viewport: { width: 1300, height: 900 } });
+    p.setDefaultTimeout(9000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(base + "talent/");
+    await click(p, "Why Handpick");
+    await p
+      .locator(".ht-origin")
+      .getByText(/United Arab Emirates/)
+      .waitFor();
+    await click(p, "Interviews");
+    await click(p, "Get AI feedback");
+    await p
+      .locator(".iv-feedback")
+      .getByText(/brought both teams/)
+      .waitFor();
+    await click(p, "Ownership");
+    await click(p, "Get AI feedback");
+    await wait(p, "Check the outcome");
+    await click(p, "Open first interview");
+    await click(p, "Review interview");
+    await wait(p, "7 / 9");
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await p.setViewportSize({ width, height: 820 });
+      await p.waitForFunction(
+        () => document.documentElement.scrollWidth <= innerWidth,
+        undefined,
+        { timeout: 2000 },
+      );
+    }
+    await click(p, "Paste transcript");
+    const draft = p.locator(".mt-review textarea");
+    await draft.fill(
+      "Interviewer: Tell me about a time your team disagreed. How did you reach a decision?\nCandidate: I brought both teams together and asked each to explain their concerns. Completion rose from 72% to 86%.",
+    );
+    const review = p.getByRole("button", {
+      name: "Review interview",
+      exact: true,
+    });
+    assert.equal(await review.isDisabled(), true);
+    await p.locator(".mt-review input[type=checkbox]").check();
+    await review.click();
+    await wait(p, "3 / 9");
+    await click(p, "Clear transcript");
+    assert.equal(await p.locator(".mt-score progress").count(), 0);
+    await click(p, "Single answer");
+    await click(p, "Enter answer");
+    await p
+      .locator(".iv-field textarea")
+      .fill(
+        "I brought both teams together and asked each to explain their concerns.",
+      );
+    await p.locator(".iv-check input").check();
+    await click(p, "Get AI feedback");
+    await wait(p, "Check the outcome");
+    await click(p, "First interview");
+    await click(p, "Live call");
+    if (!(await (await p.request.get(base + "api/me")).json()).speech) {
+      await wait(
+        p,
+        "Speech recognition is unavailable on this server. Paste a transcript instead.",
+      );
+      return;
+    }
+    assert.equal(
+      (await post(p, "interview-audio", { pcm: "AAA=" })).status(),
+      400,
+    );
+    const connect = p.getByRole("button", { name: "Connect meeting tab" });
+    assert.equal(await connect.isDisabled(), true);
+    for (const width of [320, 390, 1024, 1440]) {
+      await p.setViewportSize({ width, height: 840 });
+      await p.waitForFunction(
+        () => {
+          const row = document.querySelector(".mt-review .iv-check");
+          return (
+            row &&
+            row.querySelector("span").getBoundingClientRect().width >
+              row.clientWidth - 42 &&
+            row.querySelector("input").getBoundingClientRect().width <= 20
+          );
+        },
+        undefined,
+        { timeout: 1800 },
+      );
+    }
+    await p.locator(".iv-check input").check();
+    // No camera, microphone or browser tab is actually shared in this test.
+    await p.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      const fake = () => canvas.captureStream().getVideoTracks()[0];
+      window.testCapture = { fake, streams: [] };
+      navigator.mediaDevices.getDisplayMedia = async () => {
+        const v = fake();
+        v.getSettings = () => ({ displaySurface: "browser" });
+        return new MediaStream([v]);
+      };
+    });
+    await connect.click();
+    await p
+      .locator('.mt-review [role="alert"]')
+      .filter({ hasText: "Share tab audio" })
+      .waitFor();
+    const fixture = process.env.HANDPICK_SYNTHETIC_PCM;
+    let audio;
+    if (fixture) {
+      const { readFileSync } = await import("node:fs");
+      audio = readFileSync(fixture).toString("base64");
+    } else {
+      await p.route("**/api/interview-audio", async (route) => {
+        assert.equal(route.request().postDataJSON().consent, true);
+        await route.fulfill({
+          json: { text: "This is a synthetic audio test." },
+        });
+      });
+    }
+    await p.evaluate((pcm) => {
+      const ctx = new AudioContext({ sampleRate: 16000 });
+      function fakeStream(tab) {
+        const stream = ctx.createMediaStreamDestination();
+        const source = ctx.createBufferSource();
+        const samples = pcm
+          ? new Int16Array(
+              Uint8Array.from(atob(pcm), (c) => c.charCodeAt(0)).buffer,
+            )
+          : null;
+        source.buffer = ctx.createBuffer(1, samples?.length || 12000, 16000);
+        const dest = source.buffer.getChannelData(0);
+        for (let i = 0; i < dest.length; i++)
+          dest[i] = samples ? samples[i] / 32768 : 0.2 * Math.sin(i / 6);
+        source.connect(stream);
+        if (tab) {
+          const v = window.testCapture.fake();
+          v.getSettings = () => ({ displaySurface: "browser" });
+          stream.stream.addTrack(v);
+        }
+        window.testCapture.streams.push(stream.stream);
+        source.start(ctx.currentTime + (tab ? 0.75 : 0.4));
+        return stream.stream;
+      }
+      navigator.mediaDevices.getDisplayMedia = async () => fakeStream(true);
+      navigator.mediaDevices.getUserMedia = async () => fakeStream(false);
+    }, audio);
+    await connect.click();
+    await wait(p, "Listening · Mic + meeting tab");
+    await p.waitForFunction(
+      () =>
+        /Candidate:/.test(
+          document.querySelector(".mt-review textarea")?.value,
+        ) &&
+        /Interviewer:/.test(
+          document.querySelector(".mt-review textarea")?.value,
+        ),
+      undefined,
+      { timeout: 19000 },
+    );
+    await click(p, "Stop listening");
+    await wait(p, "Clear transcript");
+    if (audio) assert.match(await draft.inputValue(), /test both designs/i);
+    assert.ok(
+      await p.evaluate(() =>
+        window.testCapture.streams.every((s) =>
+          s.getTracks().every((t) => t.readyState === "ended"),
+        ),
+      ),
+    );
+    assert.deepEqual(errors, []);
+  },
+);
+
+test(
+  "FoloUp studio creates a private interview, accepts a candidate and controls access",
+  { timeout: 50000 },
+  async (t) => {
+    const { base, b, post } = await startMarket(t, 4198);
+    const recruiterContext = await b.newContext();
+    const company = await recruiterContext.newPage();
+    const guest = await b.newPage();
+    for (const p of [company, guest]) p.setDefaultTimeout(5500);
+    const errors = [];
+    for (const p of [company, guest])
+      p.on("pageerror", (e) => errors.push(e.message));
+    await company.goto(base + "talent/#company?tab=interviews");
+    const btn = (p, name) => p.getByRole("button", { name, exact: true });
+    await btn(company, "Create interview").click();
+    await company
+      .getByRole("combobox", { name: "Job post", exact: true })
+      .selectOption("1");
+    await company.getByLabel("Number of questions").selectOption("2");
+    await btn(company, "Generate questions").click();
+    await company
+      .getByRole("textbox", { name: "Question 1", exact: true })
+      .waitFor();
+    assert.match(
+      await company
+        .getByRole("textbox", { name: "Question 1", exact: true })
+        .inputValue(),
+      /Figma/,
+    );
+    await company.getByLabel("Follow-ups").last().selectOption("0");
+    await btn(company, "Create interview link").click();
+    const url = await company
+      .getByLabel("Candidate interview link")
+      .inputValue();
+    const key = url.split("key=")[1];
+    assert.match(key, /^[0-9a-f]{48}$/);
+    const voice = "voice/" + key;
+    const studio = "studio/" + key;
+    assert.equal(
+      (await guest.request.get(base + "api/" + studio)).status(),
+      404,
+    );
+    assert.equal(
+      (
+        await post(guest, voice + "/turn", { index: 0, answers: ["hello"] })
+      ).status(),
+      400,
+    );
+    await guest.goto(url);
+    await guest.getByLabel("Your name").fill("Chris Example");
+    await guest.getByLabel("Contact email").fill("example@test.invalid");
+    assert.equal(await btn(guest, "Start interview").isDisabled(), true);
+    await guest.locator(".iv-check input").check();
+    await btn(guest, "Start interview").click();
+    if (
+      process.env.HANDPICK_SYNTHETIC_PCM &&
+      (await btn(guest, "Speak answer").isVisible())
+    ) {
+      const { readFileSync } = await import("node:fs");
+      const input = readFileSync(process.env.HANDPICK_SYNTHETIC_PCM).toString(
+        "base64",
+      );
+      await guest.evaluate((audio) => {
+        navigator.mediaDevices.getUserMedia = async () => {
+          const ctx = new AudioContext({ sampleRate: 16000 });
+          const dest = ctx.createMediaStreamDestination();
+          const voice = ctx.createBufferSource();
+          const samples = new Int16Array(
+            Uint8Array.from(atob(audio), (ch) => ch.charCodeAt(0)).buffer,
+          );
+          voice.buffer = ctx.createBuffer(1, samples.length, 16000);
+          voice.buffer
+            .getChannelData(0)
+            .set(Float32Array.from(samples, (x) => x / 32768));
+          voice.connect(dest);
+          voice.start(ctx.currentTime + 0.45);
+          window.testVoiceStream = dest.stream;
+          return dest.stream;
+        };
+      }, input);
+      await btn(guest, "Speak answer").click();
+      await guest.waitForFunction(
+        () =>
+          /test both designs/i.test(
+            document.querySelector(".st-call textarea")?.value,
+          ),
+        undefined,
+        { timeout: 19000 },
+      );
+      await btn(guest, "Stop microphone").click();
+      await btn(guest, "Speak answer").waitFor();
+      assert.ok(
+        await guest.evaluate(() =>
+          window.testVoiceStream
+            .getAudioTracks()
+            .every((t) => t.readyState === "ended"),
+        ),
+      );
+      assert.equal(await guest.locator('[role="alert"]').count(), 0);
+    }
+    await guest
+      .getByLabel("Your answer")
+      .fill("We used Figma to prototype an order page.");
+    await btn(guest, "Continue").click();
+    await wait(guest, "Follow-up 1");
+    await guest
+      .getByLabel("Your answer")
+      .fill(
+        "I tested the prototype on mobile and reduced entry errors by 12 percent.",
+      );
+    await btn(guest, "Continue").click();
+    await wait(guest, "Question 2 of 2");
+    await guest
+      .getByLabel("Your answer")
+      .fill(
+        "I planned a test with the whole design team and we improved the prototype.",
+      );
+    await btn(guest, "Continue").click();
+    await wait(guest, "Review your answers");
+    await btn(guest, "Submit interview").click();
+    await wait(guest, "Interview submitted");
+    await btn(company, "Refresh responses").click();
+    await company.locator(".st-answer").first().waitFor();
+    assert.ok(
+      (await company.locator(".st-answer").first().innerText()).includes(
+        "12 percent",
+      ),
+    );
+    await btn(company, "Mark reviewed").click();
+    await company.getByText(/Reviewed ·/).waitFor();
+    const scheduleLink = await company
+      .getByRole("link", { name: "Schedule interview" })
+      .getAttribute("href");
+    const next = await recruiterContext.newPage();
+    await next.goto(base + "talent/" + scheduleLink);
+    await next.getByLabel("Candidate email").waitFor({ timeout: 6000 });
+    assert.equal(
+      await next.getByLabel("Candidate name").inputValue(),
+      "Chris Example",
+    );
+    assert.equal(
+      await next.getByLabel("Candidate email").inputValue(),
+      "example@test.invalid",
+    );
+    await next.close();
+    await btn(company, "Pause link").click();
+    await btn(company, "Reopen link").waitFor();
+    assert.equal(
+      (await guest.request.get(base + "api/" + voice)).status(),
+      404,
+    );
+    assert.equal(
+      (
+        await post(guest, voice + "/audio", { consent: true, pcm: "AAAA" })
+      ).status(),
+      404,
+    );
+    await btn(company, "Reopen link").click();
+    await btn(company, "Pause link").waitFor();
+    await guest.reload();
+    await guest.getByLabel("Your name").waitFor();
+    for (const width of [320, 390, 780, 1350]) {
+      for (const p of [guest, company]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p.waitForFunction(
+          () => document.documentElement.scrollWidth <= innerWidth,
+          undefined,
+          { timeout: 1700 },
+        );
+      }
+    }
+    await btn(company, "Delete interview").click();
+    await btn(company, "Delete link and all answers").click();
+    await btn(company, "Create interview").waitFor();
+    assert.equal(
+      (await guest.request.get(base + "api/" + voice)).status(),
+      404,
+    );
+    await btn(company, "Create interview").click();
+    await company.locator(".st-file input").setInputFiles({
+      name: "plan.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          name: "QA Engineer",
+          questions: [
+            {
+              id: "q1",
+              question: "What test did you write first?",
+              follow_up_count: 2,
+            },
+          ],
+        }),
+      ),
+    });
+    await company
+      .getByRole("textbox", { name: "Question 1", exact: true })
+      .waitFor();
+    assert.equal(await company.getByLabel("Follow-ups").inputValue(), "2");
+    assert.deepEqual(errors, []);
+  },
+);

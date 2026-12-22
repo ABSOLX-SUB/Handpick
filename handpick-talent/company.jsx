@@ -1,4 +1,4 @@
-import { JobLink } from "./job-links.jsx";
+import { JobLink } from "../job-links.jsx";
 import Review from "./cv-review.jsx";
 import React, { useState, useEffect } from "react";
 import {
@@ -6,34 +6,27 @@ import {
   ArrowUpRight,
   Bookmark,
   BriefcaseBusiness,
-  Building2,
-  ChevronRight,
   Mail,
-  MapPin,
-  Plus,
   Send,
   Sparkles,
   Users,
   Download,
 } from "lucide-react";
-import { candidates, roles, initial, demoCompany } from "./company-sample.js";
-import { JobBadge } from "./job-badge.jsx";
-import "./company.css";
-import { MailProvider, MailSettings, EmailHistory } from "./outreach.jsx";
+import { candidates, roles, initial, demoCompany } from "../company-sample.js";
+import "../company.css";
+import { MailProvider, EmailHistory } from "./outreach.jsx";
 import { TalentBrowser, TalentSearch, JobCriteria } from "./talent-ui.jsx";
-import { parseSearch, matchesSearch, money } from "./talent.js";
-const tabs = {
-  overview: "Overview",
-  jobs: "Job posts",
-  applicants: "Applicants",
-  talent: "Find talent",
-  shortlist: "Shortlist",
-  sent: "Invitations",
-  ai: "AI resume review",
-};
-import { photoURL } from "./profile-details.js";
-import { LinkedInLink } from "./profile-details.jsx";
+import { parseSearch, matchesSearch, money } from "../talent.js";
+import Workspace, { tabs } from "./workspace.jsx";
+import Interviews from "./meetings.jsx";
+import JobTable from "./job-table.jsx";
+import Post from "./post.jsx";
+import { SampleFace } from "./showcase.jsx";
+import { photoURL } from "../profile-details.js";
+import { LinkedInLink } from "../profile-details.jsx";
 function Avatar({ name, person }) {
+  if (/^sample\d+$/.test(person?.id))
+    return <SampleFace index={Number(person.id.slice(6))} />;
   if (photoURL(person))
     return (
       <img
@@ -75,17 +68,21 @@ export default function Company({ c, api, Modal }) {
   const live = !!c.u?.pro;
   const [preview, update] = useState(readExample);
   const [resetCount, resetMail] = useState(0);
+  const [guest, setGuest] = useState(null);
   const [directory, fill] = useState([]),
     [query, setSearch] = useState({ q: "", years: "" }),
     [auto, startAI] = useState(false),
     [offset, move] = useState(0),
     [popup, open] = useState(null),
-    [filter, select] = useState(""),
     [error, setError] = useState("");
   const params = new URLSearchParams(c.route.split("?")[1]);
-  const tab = Object.hasOwn(tabs, params.get("tab"))
-    ? params.get("tab")
-    : "overview";
+  const filter = params.get("job") || "";
+  const tab =
+    c.route === "post"
+      ? "post"
+      : Object.hasOwn(tabs, params.get("tab"))
+        ? params.get("tab")
+        : "overview";
   const profile = live ? c.u.recruiter : demoCompany;
   const { posted, shortlist, sent } = live ? c.info : preview;
   const applicants = live ? c.info.applicants : candidates.filter((p) => p.job);
@@ -113,9 +110,10 @@ export default function Company({ c, api, Modal }) {
     startAI(ai);
     if (!(tab === "overview" && page === "talent"))
       setSearch({ q: "", years: "" });
-    select(String(job));
     move(0);
-    c.go("company?tab=" + page);
+    c.go(
+      "company?tab=" + page + (job ? "&job=" + encodeURIComponent(job) : ""),
+    );
   };
   const patch = (values) => {
     const next = { ...preview, ...values };
@@ -139,9 +137,6 @@ export default function Company({ c, api, Modal }) {
       ok = false;
     };
   }, [live, query, c.version, offset, tab]);
-  useEffect(() => {
-    if (live) c.refresh().catch((e) => c.say(e.message));
-  }, [live]);
   const run = (fn) =>
     c.run(async () => {
       try {
@@ -198,36 +193,19 @@ export default function Company({ c, api, Modal }) {
       </div>
     );
   }
-  function jobRow(j) {
-    const count = applicants.filter((a) => a.job === j.id).length;
-    return (
-      <div className="dashline jobline" key={j.id}>
-        <button className="dashitem" onClick={() => open({ job: j })}>
-          <JobBadge job={j} />
-          <span>
-            <b>{j.title}</b>
-            <small>
-              {j.location} · {j.mode}
-            </small>
-          </span>
-        </button>
-        <button className="appcount" onClick={() => change("applicants", j.id)}>
-          {count} applicant{count !== 1 ? "s" : ""}
-        </button>
-        <span className={j.active ? "liveflag" : "liveflag off"}>
-          {j.active ? "Active" : "Closed"}
-        </span>
-        {tab === "jobs" && !!j.active && <JobLink job={j} compact />}
-        <button
-          className="icon"
-          aria-label={"Manage " + j.title}
-          onClick={() => open({ job: j })}
-        >
-          <ChevronRight size={18} />
-        </button>
-      </div>
-    );
-  }
+  const table = (
+    <JobTable
+      key={params.get("status")}
+      initialStatus={params.get("status") === "active" ? "active" : "all"}
+      jobs={posted}
+      applicants={applicants}
+      shortlist={shortlist}
+      open={open}
+      change={change}
+      overview={tab === "overview"}
+      canCompare={live || c.info.demo}
+    />
+  );
   const person = popup?.person,
     job = popup?.job;
   const stats = [
@@ -245,83 +223,39 @@ export default function Company({ c, api, Modal }) {
       Modal={Modal}
       profile={profile}
     >
-      <section className="dash">
-        <div className="dashhead">
-          <div>
-            <div className="orgline">
-              <Building2 size={17} />
-              {profile.company} <span>·</span> {profile.location}
-              {!live && <span className="demo-tag">Sample data</span>}
-            </div>
-            <h2>Company dashboard</h2>
-          </div>
-          <div className="row">
-            <MailSettings />
-            {live && (
-              <a className="btn outline" href="#recruiter">
-                Edit company
-              </a>
-            )}
-            <button
-              className="btn primary"
-              onClick={() => (live ? c.go("post") : open({ post: true }))}
-            >
-              <Plus />
-              {live ? "Post a job" : "Try posting a job"}
-            </button>
-          </div>
-        </div>
-        <div className="dashnav">
-          {Object.entries(tabs).map(([k, v]) => (
-            <button aria-pressed={k === tab} key={k} onClick={() => change(k)}>
-              {k === "ai" && <Sparkles size={16} />} {v}
-            </button>
-          ))}
-        </div>
+      <Workspace
+        c={c}
+        profile={profile}
+        tab={tab}
+        change={change}
+        createJob={() => (live ? c.go("post") : open({ post: true }))}
+      >
+        {tab === "post" && <Post c={c} />}
         {tab === "overview" && (
           <>
-            <div className="stats">
+            <div className="work-stats">
               {stats.map(([label, value, Icon, page], i) => (
-                <button key={page} onClick={() => change(page)}>
+                <button
+                  key={page}
+                  onClick={() =>
+                    page === "jobs"
+                      ? c.go("company?tab=jobs&status=active")
+                      : change(page)
+                  }
+                >
+                  <i className={"tone" + i}>
+                    <Icon size={21} />
+                  </i>
                   <span>
                     <small>{label}</small>
                     <b>{value}</b>
                   </span>
-                  <i className={"tone" + i}>
-                    <Icon size={21} />
-                  </i>
+                  <ArrowUpRight size={16} />
                 </button>
               ))}
             </div>
-            <div className="aiprompt">
-              <div className="row">
-                <Sparkles size={25} />
-                <span>
-                  <b>AI resume review</b>
-                  <small>
-                    Compare skills, experience, pay and distance for a job.
-                  </small>
-                </span>
-              </div>
-              <button className="btn" onClick={() => change("ai")}>
-                Compare resumes <ArrowRight />
-              </button>
-            </div>
-            <div className="dashcols">
-              <article className="dashpanel">
-                <div className="panelhead">
-                  <h3>Active jobs</h3>
-                  <button onClick={() => change("jobs")}>
-                    View all <ArrowRight size={16} />
-                  </button>
-                </div>
-                {active.slice(0, 5).map(jobRow)}
-                {!active.length && (
-                  <p>
-                    No active jobs. Post a role to start receiving applications.
-                  </p>
-                )}
-              </article>
+            {table}
+            <div className="work-lower">
               <article className="dashpanel">
                 <div className="panelhead">
                   <h3>Discover talent</h3>
@@ -352,18 +286,35 @@ export default function Company({ c, api, Modal }) {
                   </p>
                 )}
               </article>
+              <article className="dashpanel">
+                <div className="panelhead">
+                  <h3>Applicants</h3>
+                  <button onClick={() => change("applicants")}>
+                    View all <ArrowRight size={16} />
+                  </button>
+                </div>
+                <div className="work-review">
+                  <Sparkles size={22} />
+                  <div>
+                    <b>AI resume review</b>
+                    <small>Check how each CV matches the role.</small>
+                  </div>
+                  <button className="btn" onClick={() => change("ai")}>
+                    Compare resumes <ArrowRight size={15} />
+                  </button>
+                </div>
+                {applicants.slice(0, 5).map((p) => personRow(p))}
+                {!applicants.length && (
+                  <p>
+                    New applicants will appear here when they apply on Handpick.
+                  </p>
+                )}
+              </article>
             </div>
           </>
         )}
         {tab === "jobs" && (
-          <article className="dashpanel posted-jobs">
-            <h3>Job posts</h3>
-            {live && (
-              <p className="fine">
-                Jobs, share links and application records expire 30 days after
-                publication.
-              </p>
-            )}
+          <>
             {justPublished && (
               <div className="new-opening">
                 <div>
@@ -375,9 +326,14 @@ export default function Company({ c, api, Modal }) {
                 <JobLink job={justPublished} />
               </div>
             )}
-            {posted.map(jobRow)}
-            {!posted.length && <p>No job posts yet.</p>}
-          </article>
+            {table}
+            {live && (
+              <p className="fine">
+                Jobs, share links and application records expire 30 days after
+                publication.
+              </p>
+            )}
+          </>
         )}
         {tab === "sent" && (
           <>
@@ -421,8 +377,20 @@ export default function Company({ c, api, Modal }) {
             supported={c.info.demo || live}
           />
         )}
+        {tab === "interviews" && (
+          <Interviews
+            live={live}
+            c={c}
+            jobs={posted}
+            people={[...applicants, ...shortlist]}
+            guest={guest}
+            clearGuest={() => setGuest(null)}
+          />
+        )}
         {tab === "ai" && (
           <Review
+            key={filter}
+            initialJob={filter}
             Modal={Modal}
             Avatar={Avatar}
             c={c}
@@ -435,7 +403,7 @@ export default function Company({ c, api, Modal }) {
             supported={c.info.demo || live}
           />
         )}
-        {!live && (
+        {!live && tab !== "interviews" && (
           <p className="fine">
             {tab === "jobs"
               ? "Sample links are read-only. Publish a job from a recruiter account to accept applications."
@@ -501,6 +469,18 @@ export default function Company({ c, api, Modal }) {
                     )}
                   </>
                 )}
+                {(live || c.info.demo) && (
+                  <button
+                    className="btn outline fullbtn"
+                    onClick={() => {
+                      setGuest(person);
+                      close();
+                      c.go("company?tab=interviews&mode=call");
+                    }}
+                  >
+                    Schedule interview <ArrowUpRight size={16} />
+                  </button>
+                )}
                 {live && !person.visible ? (
                   <p className="hint">
                     This applicant has discovery turned off. Use their
@@ -534,7 +514,7 @@ export default function Company({ c, api, Modal }) {
                         close();
                         c.say(
                           live
-                            ? "Invitation sent."
+                            ? "Invitation sent to their Handpick inbox."
                             : "Preview invitation recorded. No message was sent.",
                         );
                       });
@@ -567,6 +547,14 @@ export default function Company({ c, api, Modal }) {
                 <p className="pre">{job.description}</p>
                 <b>{job.skills}</b>
                 {!!job.active && <JobLink job={job} />}
+                {!!job.active && (live || c.info.demo) && (
+                  <button
+                    className="btn primary fullbtn"
+                    onClick={() => change("interviews", job.id)}
+                  >
+                    Create AI interview <Sparkles size={17} />
+                  </button>
+                )}
                 <button
                   className="btn fullbtn"
                   onClick={() => change("applicants", job.id)}
@@ -663,7 +651,7 @@ export default function Company({ c, api, Modal }) {
             )}
           </Modal>
         )}
-      </section>
+      </Workspace>
     </MailProvider>
   );
 }

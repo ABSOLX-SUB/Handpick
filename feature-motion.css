@@ -1,0 +1,1079 @@
+/* Looping motion graphics on the home cards. Every part shares one 8s clock. */
+.fm {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fm {
+    display: block;
+    position: absolute;
+    inset: 0;
+    container-type: size;
+    pointer-events: none;
+    color: #2b1a14;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+  }
+  .fm svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .fm *,
+  .fm-done:after {
+    animation-duration: 8s;
+    animation-iteration-count: infinite;
+    animation-fill-mode: both;
+  }
+
+  .uploadCard img {
+    animation: fm-drift 16s ease-in-out infinite alternate;
+  }
+  @keyframes fm-drift {
+    to {
+      scale: 1.07;
+    }
+  }
+
+  /* A page leaves the laptop and arcs up to the upload card. */
+  .fm-fly {
+    position: absolute;
+    left: 13cqw;
+    top: 64cqh;
+    width: 8cqw;
+    animation-name: fm-fly-x;
+  }
+  .fm-fly i {
+    display: block;
+    padding: 1.6cqw;
+    aspect-ratio: 0.8;
+    border-radius: 1.6cqw;
+    background: white;
+    color: var(--accent);
+    box-shadow: 0 1cqw 3cqw #0004;
+    animation-name: fm-fly-y;
+  }
+
+  .fm-file {
+    position: absolute;
+    left: 4.5cqw;
+    top: 7cqh;
+    width: 42cqw;
+    display: flex;
+    align-items: center;
+    gap: 2cqw;
+    padding: 2.2cqw;
+    border-radius: 4cqw;
+    background: #fff8f2b8;
+    border: 1px solid #ffffff8c;
+    backdrop-filter: blur(14px) saturate(1.5);
+    box-shadow: 0 1.5cqw 5cqw #5a1e0c33;
+    animation-name: fm-card;
+  }
+  .fm-pdf {
+    flex: none;
+    width: 8.6cqw;
+    height: 8.6cqw;
+    padding: 2cqw;
+    border-radius: 2.4cqw;
+    background: #fff;
+    color: var(--accent);
+    animation-name: fm-catch;
+  }
+  .fm-meta {
+    flex: 1;
+    min-width: 0;
+  }
+  .fm-meta b {
+    display: block;
+    font-size: 3.7cqw;
+    font-weight: 620;
+  }
+  .fm-meta small {
+    display: block;
+    position: relative;
+    height: 1.25em;
+    font-size: 3.1cqw;
+    color: #7a5f55;
+  }
+  .fm-meta small span {
+    position: absolute;
+    left: 0;
+    top: 0;
+    white-space: nowrap;
+    animation-name: fm-busy;
+  }
+  .fm-meta small span + span {
+    color: #0d8a43;
+    font-weight: 600;
+    animation-name: fm-live;
+  }
+  .fm-bar {
+    display: block;
+    height: 0.9cqw;
+    margin-top: 1.2cqw;
+    border-radius: 9px;
+    background: #5a1e0c26;
+    overflow: hidden;
+  }
+  .fm-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 9px;
+    background: var(--accent);
+    transform-origin: left;
+    animation-name: fm-fill;
+  }
+  .fm-done {
+    position: relative;
+    flex: none;
+    width: 6.2cqw;
+    height: 6.2cqw;
+    padding: 1.5cqw;
+    border-radius: 50%;
+    background: #12a150;
+    color: white;
+    animation-name: fm-pop;
+  }
+  .fm-done svg {
+    stroke-width: 3.2;
+  }
+  .fm-done:after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 0.5cqw solid #12a150;
+    animation-name: fm-ring;
+  }
+
+  /* Recruiters respond. */
+  .fm-ping {
+    position: absolute;
+    left: 4.5cqw;
+    top: 31cqh;
+    display: flex;
+    align-items: center;
+    gap: 1.8cqw;
+    padding: 1.3cqw 3cqw 1.3cqw 1.3cqw;
+    border-radius: 99px;
+    background: #fff8f2b8;
+    border: 1px solid #ffffff8c;
+    backdrop-filter: blur(14px) saturate(1.5);
+    font-size: 3.3cqw;
+    font-weight: 580;
+    white-space: nowrap;
+    box-shadow: 0 1cqw 4cqw #5a1e0c2e;
+    animation-name: fm-ping1;
+  }
+  .fm-ping i {
+    flex: none;
+    width: 5.8cqw;
+    height: 5.8cqw;
+    padding: 1.4cqw;
+    border-radius: 50%;
+    background: var(--accent);
+    color: white;
+  }
+  .fm-two {
+    top: 43.5cqh;
+    animation-name: fm-ping2;
+  }
+  .fm-two i {
+    background: #2b1a14;
+  }
+
+  @keyframes fm-fly-x {
+    0%,
+    3% {
+      opacity: 0;
+      transform: none;
+      animation-timing-function: ease-out;
+    }
+    5% {
+      opacity: 1;
+    }
+    10% {
+      transform: translateX(13cqw);
+      animation-timing-function: ease-in;
+    }
+    15.5% {
+      opacity: 1;
+    }
+    17%,
+    100% {
+      opacity: 0;
+      transform: translateX(-3cqw);
+    }
+  }
+  @keyframes fm-fly-y {
+    0%,
+    3% {
+      transform: rotate(-16deg) scale(0.85);
+      animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1);
+    }
+    17%,
+    100% {
+      transform: translateY(-50cqh) rotate(12deg) scale(0.9);
+    }
+  }
+  @keyframes fm-card {
+    0%,
+    13% {
+      opacity: 0;
+      transform: translateY(3cqw) scale(0.86);
+      animation-timing-function: cubic-bezier(0.3, 1.5, 0.5, 1);
+    }
+    19%,
+    88% {
+      opacity: 1;
+      transform: none;
+      animation-timing-function: ease-in;
+    }
+    94%,
+    100% {
+      opacity: 0;
+      transform: translateY(-3cqw);
+    }
+  }
+  @keyframes fm-catch {
+    0%,
+    16% {
+      transform: none;
+    }
+    18.5% {
+      transform: scale(1.22) rotate(-8deg);
+    }
+    22%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes fm-fill {
+    0%,
+    20% {
+      transform: scaleX(0);
+      animation-timing-function: ease-out;
+    }
+    29% {
+      transform: scaleX(0.48);
+    }
+    33% {
+      transform: scaleX(0.55);
+      animation-timing-function: ease-in-out;
+    }
+    42% {
+      transform: scaleX(1);
+      background: var(--accent);
+    }
+    45%,
+    100% {
+      transform: scaleX(1);
+      background: #12a150;
+    }
+  }
+  @keyframes fm-busy {
+    0%,
+    42% {
+      opacity: 1;
+      transform: none;
+    }
+    45%,
+    100% {
+      opacity: 0;
+      transform: translateY(-1.5cqw);
+    }
+  }
+  @keyframes fm-live {
+    0%,
+    42% {
+      opacity: 0;
+      transform: translateY(1.5cqw);
+    }
+    45%,
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fm-pop {
+    0%,
+    42% {
+      transform: scale(0);
+      animation-timing-function: cubic-bezier(0.3, 1.8, 0.5, 1);
+    }
+    48%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes fm-ring {
+    0%,
+    43% {
+      opacity: 0;
+      transform: none;
+    }
+    44% {
+      opacity: 0.8;
+      animation-timing-function: ease-out;
+    }
+    56%,
+    100% {
+      opacity: 0;
+      transform: scale(2.7);
+    }
+  }
+  @keyframes fm-ping1 {
+    0%,
+    52% {
+      opacity: 0;
+      transform: translateX(-7cqw) scale(0.9);
+      animation-timing-function: cubic-bezier(0.3, 1.5, 0.5, 1);
+    }
+    58%,
+    88% {
+      opacity: 1;
+      transform: none;
+      animation-timing-function: ease-in;
+    }
+    94%,
+    100% {
+      opacity: 0;
+      transform: translateY(-3cqw);
+    }
+  }
+  @keyframes fm-ping2 {
+    0%,
+    63% {
+      opacity: 0;
+      transform: translateX(-7cqw) scale(0.9);
+      animation-timing-function: cubic-bezier(0.3, 1.5, 0.5, 1);
+    }
+    69%,
+    90% {
+      opacity: 1;
+      transform: none;
+      animation-timing-function: ease-in;
+    }
+    96%,
+    100% {
+      opacity: 0;
+      transform: translateY(-3cqw);
+    }
+  }
+
+  /* AI resume builder: the page writes itself, then tries on templates. */
+  .art .paper,
+  .art .paper:after,
+  .art .paper *,
+  .art .stars path,
+  .fm-ai,
+  .fm-ai * {
+    animation-duration: 8s;
+    animation-iteration-count: infinite;
+    animation-fill-mode: both;
+  }
+  .art .paper {
+    overflow: hidden;
+    animation-name: fm-paper;
+  }
+  .art .paper.back {
+    animation-name: fm-back;
+  }
+  .art .paper:after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 30%;
+    background: linear-gradient(transparent, #ff5a5f38, transparent);
+    animation-name: fm-scan;
+  }
+  .art .person i {
+    animation-name: fm-avatar;
+  }
+  .art .person div {
+    animation-name: fm-name;
+  }
+  .art .lines:nth-child(2) {
+    animation-name: fm-sec1;
+  }
+  .art .lines:nth-child(3) {
+    animation-name: fm-sec2;
+  }
+  .art .lines:nth-child(4) {
+    animation-name: fm-sec3;
+  }
+  .art .lines i {
+    transform-origin: left;
+  }
+  .art .lines i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .art .lines i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  .art .lines:nth-child(2) i {
+    animation-name: fm-draw1;
+  }
+  .art .lines:nth-child(3) i {
+    animation-name: fm-draw2;
+  }
+  .art .lines:nth-child(4) i {
+    animation-name: fm-draw3;
+  }
+  .art .stars path {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation-name: fm-star1;
+  }
+  .art .stars path + path {
+    animation-name: fm-star2;
+  }
+  .fm-ai {
+    position: absolute;
+    left: 5cqw;
+    top: 6cqw;
+    display: flex;
+    align-items: center;
+    gap: 1.8cqw;
+    padding: 1.5cqw 3.4cqw 1.5cqw 1.5cqw;
+    border-radius: 99px;
+    background: #ffffffb8;
+    border: 1px solid #ffffffa6;
+    backdrop-filter: blur(14px) saturate(1.5);
+    box-shadow: 0 1cqw 4cqw #9020202e;
+    color: #281614;
+    font-size: 3.7cqw;
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+    animation-name: fm-pill;
+  }
+  .fm-ai i,
+  .fm-ai span {
+    display: grid;
+  }
+  .fm-ai i > *,
+  .fm-ai b {
+    grid-area: 1 / 1;
+  }
+  .fm-ai i {
+    width: 6.6cqw;
+    height: 6.6cqw;
+    padding: 1.5cqw;
+    border-radius: 50%;
+    background: var(--accent);
+    color: white;
+    animation-name: fm-ai-dot;
+  }
+  .fm-ai svg {
+    width: 100%;
+    height: 100%;
+    animation-name: fm-ai-spark;
+  }
+  .fm-ai svg + svg {
+    stroke-width: 3.2;
+    animation-name: fm-ai-check;
+  }
+  .fm-ai b {
+    font-weight: 580;
+    animation-name: fm-ai-busy;
+  }
+  .fm-ai b + b {
+    animation-name: fm-ai-live;
+  }
+
+  @keyframes fm-paper {
+    0% {
+      opacity: 0;
+      transform: translateY(8cqw) rotate(-3deg);
+      animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.25);
+    }
+    7%,
+    91% {
+      opacity: 1;
+      transform: rotate(-10deg);
+      animation-timing-function: ease-in;
+    }
+    97%,
+    100% {
+      opacity: 0;
+      transform: translateY(-5cqw) rotate(-14deg);
+    }
+  }
+  @keyframes fm-back {
+    0%,
+    57% {
+      background: #ff807d;
+      transform: rotate(10deg);
+    }
+    61% {
+      transform: rotate(18deg);
+    }
+    65%,
+    69% {
+      background: #6c63ff;
+      transform: rotate(10deg);
+    }
+    73% {
+      transform: rotate(18deg);
+    }
+    77%,
+    81% {
+      background: #ffb23e;
+      transform: rotate(10deg);
+    }
+    85% {
+      transform: rotate(18deg);
+    }
+    89%,
+    100% {
+      background: #ff807d;
+      transform: rotate(10deg);
+    }
+  }
+  @keyframes fm-scan {
+    0%,
+    14% {
+      opacity: 0;
+      transform: translateY(-100%);
+      animation-timing-function: linear;
+    }
+    16% {
+      opacity: 1;
+    }
+    55% {
+      opacity: 1;
+    }
+    58%,
+    100% {
+      opacity: 0;
+      transform: translateY(340%);
+    }
+  }
+  @keyframes fm-avatar {
+    0%,
+    6% {
+      transform: scale(0);
+      animation-timing-function: cubic-bezier(0.3, 1.7, 0.5, 1);
+    }
+    12%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes fm-name {
+    0%,
+    9% {
+      clip-path: inset(0 100% 0 0);
+    }
+    17%,
+    100% {
+      clip-path: inset(0);
+    }
+  }
+  @keyframes fm-sec1 {
+    0%,
+    15% {
+      opacity: 0;
+      transform: translateY(1.5cqw);
+    }
+    19% {
+      opacity: 1;
+      transform: none;
+    }
+    61% {
+      color: #16141f;
+    }
+    65%,
+    69% {
+      color: #4b43d6;
+    }
+    77%,
+    81% {
+      color: #a85a00;
+    }
+    89%,
+    100% {
+      color: #16141f;
+    }
+  }
+  @keyframes fm-sec2 {
+    0%,
+    28% {
+      opacity: 0;
+      transform: translateY(1.5cqw);
+    }
+    32% {
+      opacity: 1;
+      transform: none;
+    }
+    61% {
+      color: #16141f;
+    }
+    65%,
+    69% {
+      color: #4b43d6;
+    }
+    77%,
+    81% {
+      color: #a85a00;
+    }
+    89%,
+    100% {
+      color: #16141f;
+    }
+  }
+  @keyframes fm-sec3 {
+    0%,
+    41% {
+      opacity: 0;
+      transform: translateY(1.5cqw);
+    }
+    45% {
+      opacity: 1;
+      transform: none;
+    }
+    61% {
+      color: #16141f;
+    }
+    65%,
+    69% {
+      color: #4b43d6;
+    }
+    77%,
+    81% {
+      color: #a85a00;
+    }
+    89%,
+    100% {
+      color: #16141f;
+    }
+  }
+  @keyframes fm-draw1 {
+    0%,
+    18% {
+      transform: scaleX(0);
+      background: #ff7a78;
+      animation-timing-function: ease-out;
+    }
+    25% {
+      transform: none;
+      background: #ff7a78;
+    }
+    31%,
+    100% {
+      transform: none;
+      background: #d6d4dc;
+    }
+  }
+  @keyframes fm-draw2 {
+    0%,
+    31% {
+      transform: scaleX(0);
+      background: #ff7a78;
+      animation-timing-function: ease-out;
+    }
+    38% {
+      transform: none;
+      background: #ff7a78;
+    }
+    44%,
+    100% {
+      transform: none;
+      background: #d6d4dc;
+    }
+  }
+  @keyframes fm-draw3 {
+    0%,
+    44% {
+      transform: scaleX(0);
+      background: #ff7a78;
+      animation-timing-function: ease-out;
+    }
+    51% {
+      transform: none;
+      background: #ff7a78;
+    }
+    57%,
+    100% {
+      transform: none;
+      background: #d6d4dc;
+    }
+  }
+  @keyframes fm-star1 {
+    0%,
+    100% {
+      transform: scale(0.85);
+    }
+    13% {
+      transform: scale(1.06);
+    }
+    27% {
+      transform: scale(0.88);
+    }
+    41% {
+      transform: scale(1.06);
+    }
+    55% {
+      transform: scale(0.88);
+      animation-timing-function: cubic-bezier(0.3, 1.4, 0.5, 1);
+    }
+    64% {
+      transform: scale(1.3) rotate(180deg);
+    }
+    74% {
+      transform: scale(1) rotate(180deg);
+    }
+    99.9% {
+      transform: scale(0.85) rotate(180deg);
+    }
+  }
+  @keyframes fm-star2 {
+    0%,
+    100% {
+      transform: scale(1);
+      opacity: 1;
+    }
+    14% {
+      transform: scale(0.5);
+      opacity: 0.5;
+    }
+    28% {
+      transform: scale(1.15);
+      opacity: 1;
+    }
+    44% {
+      transform: scale(0.55);
+      opacity: 0.5;
+    }
+    60% {
+      transform: scale(1.45) rotate(90deg);
+      opacity: 1;
+    }
+    78% {
+      transform: scale(0.75) rotate(90deg);
+    }
+  }
+  @keyframes fm-pill {
+    0%,
+    5% {
+      opacity: 0;
+      transform: translateY(-3cqw) scale(0.9);
+      animation-timing-function: cubic-bezier(0.3, 1.5, 0.5, 1);
+    }
+    11%,
+    91% {
+      opacity: 1;
+      transform: none;
+      animation-timing-function: ease-in;
+    }
+    97%,
+    100% {
+      opacity: 0;
+      transform: translateY(-3cqw);
+    }
+  }
+  @keyframes fm-ai-dot {
+    0%,
+    56% {
+      background: var(--accent);
+      transform: none;
+    }
+    59% {
+      background: #12a150;
+      transform: scale(1.25);
+    }
+    64%,
+    100% {
+      background: #12a150;
+      transform: none;
+    }
+  }
+  @keyframes fm-ai-spark {
+    0% {
+      transform: none;
+      opacity: 1;
+      animation-timing-function: linear;
+    }
+    56% {
+      transform: rotate(360deg);
+      opacity: 1;
+    }
+    59%,
+    100% {
+      transform: rotate(360deg);
+      opacity: 0;
+    }
+  }
+  @keyframes fm-ai-check {
+    0%,
+    56% {
+      opacity: 0;
+    }
+    59%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes fm-ai-busy {
+    0%,
+    56% {
+      opacity: 1;
+      transform: none;
+    }
+    59%,
+    100% {
+      opacity: 0;
+      transform: translateY(-1.5cqw);
+    }
+  }
+  @keyframes fm-ai-live {
+    0%,
+    56% {
+      opacity: 0;
+      transform: translateY(1.5cqw);
+    }
+    59%,
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* Explore companies: a rating builds star by star, then reviews arrive. */
+  .companyCard img {
+    animation: fm-drift 16s ease-in-out infinite alternate;
+  }
+  .fm-rate {
+    position: absolute;
+    right: 4.5cqw;
+    top: 7cqh;
+    display: flex;
+    align-items: center;
+    gap: 2.2cqw;
+    padding: 2.2cqw 3cqw 2.2cqw 2.2cqw;
+    border-radius: 4cqw;
+    background: #fffaf3b8;
+    border: 1px solid #ffffff8c;
+    backdrop-filter: blur(14px) saturate(1.5);
+    box-shadow: 0 1.5cqw 5cqw #3d2a1033;
+    animation-name: fm-rate;
+  }
+  .fm-logo {
+    flex: none;
+    width: 9.4cqw;
+    height: 9.4cqw;
+    padding: 2.2cqw;
+    border-radius: 2.6cqw;
+    background: #2b1a14;
+    color: white;
+    animation-name: fm-logo;
+  }
+  .fm-score {
+    display: flex;
+    align-items: center;
+    gap: 1.6cqw;
+  }
+  .fm-score b {
+    font-size: 4.6cqw;
+    font-weight: 660;
+    animation-name: fm-score;
+  }
+  .fm-stars {
+    display: flex;
+    gap: 0.5cqw;
+    color: #f5a400;
+  }
+  .fm-stars svg {
+    width: 3.4cqw;
+    height: 3.4cqw;
+    fill: currentColor;
+  }
+  .fm-stars svg:nth-child(1) {
+    animation-name: fm-rstar1;
+  }
+  .fm-stars svg:nth-child(2) {
+    animation-name: fm-rstar2;
+  }
+  .fm-stars svg:nth-child(3) {
+    animation-name: fm-rstar3;
+  }
+  .fm-stars svg:nth-child(4) {
+    animation-name: fm-rstar4;
+  }
+  .fm-stars svg:nth-child(5) {
+    animation-name: fm-rstar5;
+    clip-path: inset(0 40% 0 0);
+  }
+  .fm-rate small {
+    height: auto;
+    margin-top: 0.4cqw;
+    animation-name: fm-count;
+  }
+  .fm-co .fm-ping {
+    left: auto;
+    right: 4.5cqw;
+    background: #fffaf3b8;
+    box-shadow: 0 1cqw 4cqw #3d2a102e;
+    animation-name: fm-quote1;
+  }
+  .fm-co .fm-ping i {
+    background: #f5a400;
+  }
+  .fm-co .fm-ping svg {
+    fill: currentColor;
+  }
+  .fm-co .fm-two {
+    animation-name: fm-quote2;
+  }
+  .fm-co .fm-two i {
+    background: #2b1a14;
+    color: #f5a400;
+  }
+
+  @keyframes fm-rate {
+    0%,
+    4% {
+      opacity: 0;
+      transform: translateY(3cqw) scale(0.86);
+      animation-timing-function: cubic-bezier(0.3, 1.5, 0.5, 1);
+    }
+    10%,
+    88% {
+      opacity: 1;
+      transform: none;
+      animation-timing-function: ease-in;
+    }
+    94%,
+    100% {
+      opacity: 0;
+      transform: translateY(-3cqw);
+    }
+  }
+  @keyframes fm-logo {
+    0%,
+    8% {
+      transform: scale(0.4) rotate(-20deg);
+      animation-timing-function: cubic-bezier(0.3, 1.7, 0.5, 1);
+    }
+    15%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes fm-score {
+    0%,
+    34% {
+      opacity: 0;
+      transform: translateY(1.5cqw);
+    }
+    38%,
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fm-count {
+    0%,
+    38% {
+      opacity: 0;
+    }
+    43%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes fm-rstar1 {
+    0%,
+    13% {
+      transform: scale(0) rotate(-40deg);
+      animation-timing-function: cubic-bezier(0.3, 1.8, 0.5, 1);
+    }
+    18%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes fm-rstar2 {
+    0%,
+    17% {
+      transform: scale(0) rotate(-40deg);
+      animation-timing-function: cubic-bezier(0.3, 1.8, 0.5, 1);
+    }
+    22%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes fm-rstar3 {
+    0%,
+    21% {
+      transform: scale(0) rotate(-40deg);
+      animation-timing-function: cubic-bezier(0.3, 1.8, 0.5, 1);
+    }
+    26%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes fm-rstar4 {
+    0%,
+    25% {
+      transform: scale(0) rotate(-40deg);
+      animation-timing-function: cubic-bezier(0.3, 1.8, 0.5, 1);
+    }
+    30%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes fm-rstar5 {
+    0%,
+    29% {
+      transform: scale(0) rotate(-40deg);
+      animation-timing-function: cubic-bezier(0.3, 1.8, 0.5, 1);
+    }
+    34%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes fm-quote1 {
+    0%,
+    48% {
+      opacity: 0;
+      transform: translateX(7cqw) scale(0.9);
+      animation-timing-function: cubic-bezier(0.3, 1.5, 0.5, 1);
+    }
+    54%,
+    88% {
+      opacity: 1;
+      transform: none;
+      animation-timing-function: ease-in;
+    }
+    94%,
+    100% {
+      opacity: 0;
+      transform: translateY(-3cqw);
+    }
+  }
+  @keyframes fm-quote2 {
+    0%,
+    59% {
+      opacity: 0;
+      transform: translateX(7cqw) scale(0.9);
+      animation-timing-function: cubic-bezier(0.3, 1.5, 0.5, 1);
+    }
+    65%,
+    90% {
+      opacity: 1;
+      transform: none;
+      animation-timing-function: ease-in;
+    }
+    96%,
+    100% {
+      opacity: 0;
+      transform: translateY(-3cqw);
+    }
+  }
+}

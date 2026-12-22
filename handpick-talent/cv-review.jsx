@@ -18,9 +18,9 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { defaults } from "./talent-ui.jsx";
-import { currencies, money } from "./talent.js";
+import { currencies, money } from "../talent.js";
 import { EmailCandidate } from "./outreach.jsx";
-import { candidates } from "./company-sample.js";
+import { candidates } from "../company-sample.js";
 import "./cv-review.css";
 
 function DriveIcon() {
@@ -460,6 +460,7 @@ function startingSkills(job) {
     : "";
 }
 export default function CVReview({
+  initialJob,
   c,
   api,
   live,
@@ -471,7 +472,11 @@ export default function CVReview({
   Modal,
   Avatar,
 }) {
-  const [id, choose] = useState(jobs.find((j) => j.active)?.id || jobs[0]?.id),
+  const [id, choose] = useState(
+      jobs.find((j) => String(j.id) === initialJob)?.id ??
+        jobs.find((j) => j.active)?.id ??
+        jobs[0]?.id,
+    ),
     job = jobs.find((j) => j.id === id);
   const [pool, scope] = useState("applicants"),
     [required, requireSkills] = useState(() => startingSkills(job)),
@@ -684,7 +689,7 @@ export default function CVReview({
               <Sparkles size={23} />
             </span>
             <div>
-              <h3>AI resume review</h3>
+              <h3>Set up your comparison</h3>
               <small>
                 Compare skills, experience, location and salary expectations.
               </small>

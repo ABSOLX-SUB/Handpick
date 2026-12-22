@@ -1,0 +1,240 @@
+.ht-story,
+.ht-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(40px, 7vw, 114px);
+  align-items: center;
+}
+.ht-story {
+  border-top: 1px solid var(--border);
+}
+.ht-origin {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(148deg, #fff4ef 0%, #ffe2d6 100%);
+  border-radius: 26px;
+  padding: clamp(30px, 3.4vw, 55px) clamp(24px, 3vw, 48px) 28%;
+}
+.ht-origin > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 535;
+}
+.ht-origin i {
+  flex: none;
+  display: inline-block;
+  width: 24px;
+  height: 14px;
+  background: linear-gradient(#00834c 33.3%, white 33.3% 66.6%, #151519 66.6%);
+  border-left: 6px solid #ee2131;
+  border-radius: 2px;
+}
+.ht-origin h2 {
+  margin: 20px 0 23px;
+  text-wrap: balance;
+}
+.ht-origin p {
+  margin: 12px 0 0;
+  color: #574947;
+  font-size: clamp(16px, 1.26vw, 18px);
+  line-height: 1.58;
+}
+.ht-sky {
+  width: 100%;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.ht-benefits article,
+.ht-guide li {
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(16px, 1.5vw, 24px);
+}
+.ht-benefits article {
+  padding: clamp(20px, 1.9vw, 32px) 0;
+}
+.ht-benefits article + article {
+  border-top: 1px solid #e8e8eb;
+}
+.ht-benefits article > span {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: #fff0ef;
+}
+.ht-benefits h3,
+.ht-guide h3 {
+  font-size: clamp(21px, 1.7vw, 26px);
+  font-weight: 580;
+  letter-spacing: -0.05em;
+  line-height: 1.28;
+}
+.ht-benefits p,
+.ht-guide li p {
+  margin: 9px 0 0;
+  max-width: 475px;
+  text-wrap: pretty;
+}
+.ht-benefits button {
+  margin-left: calc(46px + clamp(16px, 1.5vw, 24px));
+}
+.ht-overline {
+  color: var(--accent);
+  font-weight: 570;
+  display: block;
+  margin-bottom: 15px;
+}
+.ht-guide h2 {
+  text-wrap: balance;
+}
+.ht-guide ol {
+  list-style: none;
+  display: grid;
+  gap: 25px;
+  margin: 35px 0 0;
+  padding: 0;
+}
+.ht-guide li > span {
+  font:
+    italic 32px/1 "Instrument Serif",
+    serif;
+  color: var(--accent);
+  width: 31px;
+  flex: none;
+}
+.ht-guide h3 {
+  font-size: clamp(20px, 1.5vw, 23px);
+}
+.ht-guide li p {
+  margin-top: 6px;
+}
+.ht-note {
+  padding: clamp(23px, 3vw, 42px);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  box-shadow: 0 15px 52px #2720240d;
+  max-width: 540px;
+  width: 100%;
+  justify-self: center;
+  background: #fff;
+}
+.ht-note-top,
+.ht-note-to {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ht-note-top {
+  font-weight: 600;
+  font-size: 20px;
+  letter-spacing: -0.05em;
+  margin-bottom: 22px;
+}
+.ht-note-top small {
+  font-size: 12px;
+  font-weight: 530;
+  margin-left: auto;
+  letter-spacing: -0.01em;
+  background: #f4f4f6;
+  padding: 5px 10px;
+  border-radius: 40px;
+  color: #52525a;
+}
+.ht-note select {
+  margin: 8px 0 0;
+  width: 100%;
+}
+.ht-note-to {
+  padding: 21px 0 17px;
+  border-bottom: 1px solid #ececee;
+}
+.ht-note-to small {
+  display: block;
+  color: var(--muted);
+}
+.ht-note-to .ht-face {
+  width: 42px;
+  height: 42px;
+}
+.ht-note p {
+  margin: 16px 0;
+  line-height: 1.55;
+  color: #404047;
+}
+.ht-note .ht-text-link {
+  display: flex;
+  margin: 0 0 16px;
+  font-size: 15px;
+}
+.ht-note .btn {
+  font-size: 15px;
+}
+@media (max-width: 950px) {
+  .ht-story,
+  .ht-guide {
+    gap: 32px;
+  }
+  .ht-benefits article > span {
+    width: 38px;
+    height: 38px;
+  }
+  .ht-benefits button {
+    margin-left: 54px;
+  }
+}
+@media (max-width: 800px) {
+  .ht-story,
+  .ht-guide {
+    grid-template-columns: 1fr;
+    max-width: 590px;
+    gap: 32px;
+  }
+  .ht-benefits article:first-child {
+    padding-top: 0;
+  }
+  .ht-note {
+    max-width: none;
+  }
+}
+@media (max-width: 480px) {
+  .ht-origin {
+    border-radius: 20px;
+    padding-inline: 20px;
+  }
+  .ht-origin > span {
+    font-size: 13px;
+    gap: 8px;
+  }
+  .ht-origin h2 {
+    font-size: 38px;
+  }
+  .ht-guide li {
+    gap: 10px;
+  }
+  .ht-benefits button {
+    font-size: 14px;
+    margin-left: 0;
+  }
+  .ht-guide li p,
+  .ht-benefits p,
+  .ht-note p {
+    font-size: 15px;
+  }
+  .ht-note {
+    padding: 19px;
+  }
+  .ht-note .btn {
+    font-size: 14px;
+    padding: 0 16px;
+  }
+}

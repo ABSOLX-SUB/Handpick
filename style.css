@@ -540,7 +540,6 @@ h3 {
   padding: 6px 12px;
   font-size: 13px;
 }
-.banner,
 .empty {
   background: #fff3f1;
   padding: 70px 6%;
@@ -573,6 +572,20 @@ footer .row {
 footer span {
   margin-right: auto;
   color: var(--muted);
+}
+.platform-credit {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.platform-credit strong {
+  font-weight: 600;
+  color: #343943;
+  white-space: nowrap;
+}
+footer .platform-credit {
+  margin-top: 4px;
 }
 footer .brand {
   font-size: 23px;
@@ -705,6 +718,10 @@ input[readonly] {
 }
 .plans {
   margin: 45px 0 24px;
+}
+.plans.company-plan {
+  grid-template-columns:minmax(0,430px);
+  justify-content:center;
 }
 .plan {
   padding: 34px 26px;
@@ -1051,9 +1068,6 @@ input[readonly] {
   }
   .gridform {
     grid-template-columns: 1fr;
-  }
-  .banner {
-    padding: 42px 18px;
   }
   .filters {
     gap: 6px;
@@ -1431,7 +1445,30 @@ footer .brand img {
   width: 146px;
   height: auto;
 }
-.brand:hover {
+.talent-brand {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  width: clamp(119px, 25vw, 159px);
+  min-height: 44px;
+  vertical-align: middle;
+}
+.talent-brand img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.talent-brand strong {
+  color: var(--accent);
+  font-size: clamp(12px, 2.4vw, 15px);
+  font-weight: 690;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  margin-right: 0.04em;
+}
+.brand:hover,
+.talent-brand:hover {
   opacity: 0.84;
 }
 .latest-tools {
@@ -1589,9 +1626,6 @@ dialog:has(.jobview) {
   line-height: 1.72;
   color: #444;
   margin: 10px 0;
-}
-.jobview .fine {
-  margin-top: 24px;
 }
 .detailbar {
   display: flex;
@@ -2137,13 +2171,6 @@ dialog:has(.jobview) {
   height: 42px;
   font-size: 14px;
 }
-.job-source {
-  color: #a81020;
-  font-weight: 500;
-}
-.job-source:hover {
-  text-decoration: underline;
-}
 .jobview p.eligibility {
   border-radius: 12px;
   background: #fff5f3;
@@ -2206,4 +2233,10 @@ dialog:has(.jobview) {
   .hero p span {
     display: block;
   }
+}
+.trial-note {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fff1ef;
+  text-align: left;
 }

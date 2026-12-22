@@ -1,4 +1,5 @@
 // Match job skills to documented work skills only. Identity, geography and other personal fields never enter the model.
+import { encodeTexts } from "./local-model.js";
 import { annotate } from "./fit.js";
 import { createHash } from "node:crypto";
 import { candidates, roles } from "./company-sample.js";
@@ -55,35 +56,14 @@ export function extract(text) {
     ),
   ];
 }
-let encoder;
 const vectors = new Map();
 async function embed(terms) {
   const remaining = [...new Set(terms)].filter((t) => !vectors.has(t));
   if (!remaining.length) return;
-  if (!encoder)
-    encoder = import("@huggingface/transformers")
-      .then(({ pipeline, env }) => {
-        env.allowRemoteModels = false;
-        env.localModelPath = process.cwd() + "/models/";
-        return pipeline("feature-extraction", "minilm", {
-          dtype: "q8",
-          device: "cpu",
-          local_files_only: true,
-          session_options: { intraOpNumThreads: 2 },
-        });
-      })
-      .catch((err) => {
-        encoder = null;
-        throw err;
-      });
-  const run = await encoder;
   for (let i = 0; i < remaining.length; i += 24) {
     const batch = remaining.slice(i, i + 24);
-    const out = await run(
-      batch.map((t) => t.toLowerCase()),
-      { pooling: "mean", normalize: true },
-    );
-    out.tolist().forEach((v, k) => vectors.set(batch[k], v));
+    const encoded = await encodeTexts(batch);
+    encoded.forEach((v, k) => vectors.set(batch[k], v));
   }
 }
 const similarity = (a, b) =>

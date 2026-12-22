@@ -30,7 +30,6 @@ import {
   Menu,
   Check,
   Download,
-  Mail,
   BriefcaseBusiness,
   Users,
   ChevronDown,
@@ -54,38 +53,30 @@ import "./style.css";
 import { ResumeStudio } from "./resume-studio.jsx";
 import { ResumeFlow, exampleField, lastStep } from "./resume-flow.jsx";
 import { currencies, money } from "./talent.js";
-import { JobCriteria } from "./talent-ui.jsx";
 import Companies, { companyLink } from "./companies.jsx";
-import Company from "./company.jsx";
+import "./company.css";
+import {
+  api,
+  types,
+  modes,
+  form,
+  Field,
+  Modal,
+  PlatformCredit,
+  TalentBrand,
+  useAccount,
+} from "./web-common.jsx";
 import { ScrollTop, reveal, pressCard, scrollBehavior } from "./motion.jsx";
 import { JobBadge } from "./job-badge.jsx";
+import { ReviewMotion, UploadMotion, WritingPill } from "./feature-motion.jsx";
+import { HomeClosing } from "./home-closing.jsx";
 const complete = (u) => !!(u?.role || u?.recruiter);
 const hiring = (to) =>
   ["post", "talent", "recruiter"].includes(to.split("?")[0]);
 
-async function api(path, body) {
-  let r = await fetch(
-    "/api/" + path,
-    body === undefined
-      ? {}
-      : {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
-  );
-  let d = await r
-    .json()
-    .catch(() => ({ error: "Service unavailable. Please try again." }));
-  if (!r.ok || d.error) throw Error(d.error);
-  return d;
-}
-const types = ["Full-time", "Part-time", "Contract", "Freelance", "Internship"],
-  modes = ["Remote", "Hybrid", "On-site"];
 const link = (page) => {
   location.hash = page;
 };
-const form = (e) => Object.fromEntries(new FormData(e.currentTarget));
 const stored = (k) => {
   try {
     return JSON.parse(sessionStorage.getItem(k));
@@ -95,85 +86,41 @@ const stored = (k) => {
 };
 const save = (k, d) => sessionStorage.setItem(k, JSON.stringify(d));
 const path = () => location.hash.slice(1) || "home";
-function Brand() {
+function Brand({ talent }) {
+  if (talent) return <TalentBrand />;
   return (
     <a className="brand" href="#home">
       <img src="/handpick.svg" alt="Handpick" width="176" height="36" />
     </a>
   );
 }
-function Field({ label, area, list, span = false, ...p }) {
-  return (
-    <label className={span ? "full" : ""}>
-      {label}
-      {list ? (
-        <select {...p}>
-          {list.map((v) => (
-            <option key={v}>{v}</option>
-          ))}
-        </select>
-      ) : area ? (
-        <textarea rows={area} {...p} />
-      ) : (
-        <input maxLength={120} {...p} />
-      )}
-    </label>
-  );
-}
-function Modal({ children, close }) {
-  const el = ref();
+function TalentRedirect({ page, query }) {
   effect(() => {
-    let d = el.current;
-    d.showModal();
-    return () => d.close();
-  }, []);
-  return (
-    <dialog
-      ref={el}
-      aria-label="Handpick"
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === el.current) close();
-      }}
-    >
-      <div className="modal">
-        <button className="icon exit" aria-label="Close" onClick={close}>
-          <X />
-        </button>
-        {children}
-      </div>
-    </dialog>
-  );
+    const route =
+      page === "talent"
+        ? "#company?tab=talent"
+        : page === "post"
+          ? "#post"
+          : query
+            ? "#company?" + query
+            : "#company";
+    location.replace("/talent/" + route);
+  }, [page, query]);
+  return <p role="status">Opening Handpick Talent…</p>;
 }
 function App() {
   let [route, setRoute] = state(path),
-    [info, setInfo] = state({}),
     [modal, show] = state(null),
-    [menu, toggle] = state(false),
-    [notice, say] = state(""),
-    [busy, setBusy] = state(false),
-    [version, update] = state(0);
+    [menu, toggle] = state(false);
+  const { info, notice, say, busy, version, refresh, run } = useAccount();
   const [page, query] = route.split("?"),
     u = info.user;
+  const companyPage =
+    page === "talent" ||
+    page === "post" ||
+    route === "recruiter?from=talent" ||
+    route === "recruiter?from=plan";
   const close = () => show(null);
-  async function refresh() {
-    let d = await api("me");
-    setInfo(d);
-    update((n) => n + 1);
-    return d;
-  }
-  async function run(fn) {
-    if (busy) return;
-    setBusy(true);
-    say("");
-    try {
-      await fn();
-    } catch (e) {
-      say(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
   function go(to) {
     close();
     toggle(false);
@@ -184,6 +131,10 @@ function App() {
     show({ kind: "login", to, intent });
   }
   async function resumeAction(to, intent, user) {
+    if (to === "talent") {
+      if (user.pro) return location.replace("/talent/#company");
+      return go("talent");
+    }
     if (to.startsWith("companies")) return go(to);
     if (to === "setup") {
       sessionStorage.removeItem("nextStep");
@@ -263,17 +214,18 @@ function App() {
       location.assign(result.url);
       return;
     }
-    await refresh();
     close();
     if (result.download) {
+      await refresh();
       go("account");
       const format = stored("resumeFormat") === "docx" ? "docx" : "pdf";
       sessionStorage.removeItem("resumeFormat");
       say("Your clean PDF and Word files are ready in your account.");
       location.assign("/api/download/" + result.download + "?format=" + format);
     } else {
-      say("Recruiter access is active.");
-      go(stored("afterPay") === "post" ? "post" : "company");
+      location.replace(
+        stored("afterPay") === "post" ? "/talent/#post" : "/talent/#company",
+      );
     }
     sessionStorage.removeItem("afterPay");
   }
@@ -310,18 +262,12 @@ function App() {
     return () => window.removeEventListener("hashchange", change);
   }, []);
   effect(() => {
-    if (!notice) return;
-    let t = setTimeout(() => say(""), 4800);
-    return () => clearTimeout(t);
-  }, [notice]);
-  effect(() => {
     document.title =
       ({
         home: "Find a job that fits your life",
         jobs: "Find jobs",
         job: "Job details",
-        talent: "Find talent",
-        company: "Company dashboard",
+        talent: "Handpick Talent",
         companies: "Company reviews",
         builder: "AI resume builder",
         post: "Post a job",
@@ -378,19 +324,27 @@ function App() {
             ? "Sign in and create a recruiter profile to start hiring."
             : "Sign in to manage your profile, applications and downloads."}
         </p>
-        <button className="btn" onClick={() => login()}>
-          Sign in <ArrowRight />
-        </button>
+        {companyPage ? (
+          <a className="btn" href="/talent/#signin">
+            Sign in <ArrowRight />
+          </a>
+        ) : (
+          <button className="btn" onClick={() => login()}>
+            Sign in <ArrowRight />
+          </button>
+        )}
       </section>
     );
   else if (
     page === "setup" ||
-    (!complete(u) && ["pricing", "talent", "post", "account"].includes(page))
+    (!complete(u) && ["pricing", "account"].includes(page))
   )
     body = <Setup c={c} />;
   else if (hiring(page) && !u.recruiter) body = <Recruiter c={c} />;
   else if (["post", "talent"].includes(page) && !u.pro)
     body = <Pricing c={c} locked={page} />;
+  else if (page === "company" || page === "post" || page === "talent")
+    body = <TalentRedirect page={page} query={query} />;
   else
     body = {
       home: <Home c={c} />,
@@ -409,17 +363,7 @@ function App() {
       builder: <Builder c={c} />,
       profile: <Profile c={c} query={query} />,
       account: <Account c={c} />,
-      post: <Post c={c} />,
-      talent: <Talent c={c} />,
       companies: <Companies key={route} c={c} api={api} Modal={Modal} />,
-      company: (
-        <Company
-          key={u?.pro ? "active" : "preview"}
-          c={c}
-          api={api}
-          Modal={Modal}
-        />
-      ),
       unsubscribe: <Unsubscribe key={query} query={query} api={api} c={c} />,
       privacy: <Policy info={info} />,
       cookies: <Policy info={info} cookies />,
@@ -427,92 +371,105 @@ function App() {
   return (
     <>
       <header className="shell top">
-        <Brand />
-        <nav className={menu ? "open" : ""} onClick={() => toggle(false)}>
-          <a href="#jobs">Find jobs</a>
-          <a
-            href="#companies"
-            aria-current={page === "companies" ? "page" : undefined}
-          >
-            Companies
+        <Brand talent={hiring(page)} />
+        {companyPage ? (
+          <a className="btn outline" href="/talent/">
+            Talent home <ArrowUpRight />
           </a>
-          <a
-            href="#company"
-            aria-current={page === "company" ? "page" : undefined}
-          >
-            Find talent
-          </a>
-          <a href="#builder">
-            Resume builder{" "}
-            <Sparkles className="accent" size={16} fill="currentColor" />
-          </a>
-          {complete(u) && <a href="#pricing">Pricing</a>}
-          {!u && (
-            <button className="mobile" onClick={() => login()}>
-              Log in
-            </button>
-          )}
-        </nav>
-        <div className="actions">
-          {u ? (
-            <a className="avatar" title="My account" href="#account">
-              {photoURL(u) ? (
-                <img className="hp-nav-photo" src={photoURL(u)} alt={u.name} />
-              ) : (
-                u.name.slice(0, 1).toUpperCase()
+        ) : (
+          <>
+            <nav className={menu ? "open" : ""} onClick={() => toggle(false)}>
+              <a href="#jobs">Find jobs</a>
+              <a
+                href="#companies"
+                aria-current={page === "companies" ? "page" : undefined}
+              >
+                Companies
+              </a>
+              <a href="#builder">
+                Resume builder{" "}
+                <Sparkles className="accent" size={16} fill="currentColor" />
+              </a>
+              {complete(u) && <a href="#pricing">Pricing</a>}
+              {!u && (
+                <button className="mobile" onClick={() => login()}>
+                  Log in
+                </button>
               )}
-              {info.inbox.length > 0 && <i />}
-            </a>
-          ) : (
-            <button className="log" onClick={() => login()}>
-              Log in
-            </button>
-          )}
-          {page === "company" && !u?.pro ? (
-            <button className="btn" onClick={() => open("talent")}>
-              {u?.recruiter ? "See plans" : "Start hiring"} <ArrowUpRight />
-            </button>
-          ) : (
-            <button
-              className="btn"
-              onClick={() => {
-                if (!u) return login("setup");
-                sessionStorage.removeItem("nextStep");
-                go("setup");
-              }}
-            >
-              Sign up <ArrowUpRight />
-            </button>
-          )}
-          <button
-            className="icon mobile"
-            aria-label="Menu"
-            aria-expanded={menu}
-            onClick={() => toggle(!menu)}
-          >
-            {menu ? <X /> : <Menu />}
-          </button>
-        </div>
+            </nav>
+            <div className="actions">
+              {u ? (
+                <a className="avatar" title="My account" href="#account">
+                  {photoURL(u) ? (
+                    <img
+                      className="hp-nav-photo"
+                      src={photoURL(u)}
+                      alt={u.name}
+                    />
+                  ) : (
+                    u.name.slice(0, 1).toUpperCase()
+                  )}
+                  {info.inbox.length > 0 && <i />}
+                </a>
+              ) : (
+                <button className="log" onClick={() => login()}>
+                  Log in
+                </button>
+              )}
+              <button
+                className="btn"
+                onClick={() => {
+                  if (!u) return login("setup");
+                  sessionStorage.removeItem("nextStep");
+                  go("setup");
+                }}
+              >
+                Sign up <ArrowUpRight />
+              </button>
+              <button
+                className="icon mobile"
+                aria-label="Menu"
+                aria-expanded={menu}
+                onClick={() => toggle(!menu)}
+              >
+                {menu ? <X /> : <Menu />}
+              </button>
+            </div>
+          </>
+        )}
       </header>
       <main className="shell" key={page}>
         {body}
       </main>
       <ScrollTop />
-      <footer>
-        <div className="shell row">
-          <Brand />
-          <span>© {new Date().getFullYear()} Handpick</span>
-          <a href="#privacy">Privacy policy</a>
-          <a href="#cookies">Cookies</a>
-          {complete(u) && <a href="#pricing">Pricing</a>}
-          {info.demo && <small>Local demo</small>}
-        </div>
-      </footer>
+      {page === "home" ? (
+        <HomeClosing c={c} showPricing={complete(u)} />
+      ) : (
+        <footer>
+          <div className="shell row">
+            <Brand talent={hiring(page)} />
+            <span>
+              © {new Date().getFullYear()}{" "}
+              {companyPage ? "Handpick Talent" : "Handpick"}
+              <PlatformCredit />
+            </span>
+            {!companyPage && (
+              <a href="/talent/">
+                Handpick Talent <ArrowUpRight size={14} />
+              </a>
+            )}
+            <a href="#privacy">Privacy policy</a>
+            <a href="#cookies">Cookies</a>
+            {!companyPage && complete(u) && <a href="#pricing">Pricing</a>}
+            {info.demo && <small>Local demo</small>}
+          </div>
+        </footer>
+      )}
       {modal && (
         <Modal close={close} key={modal.kind}>
           {modal.kind === "login" && (
             <>
-              <Brand />
+              <Brand talent={hiring(modal.to)} />
               <h2>
                 {modal.to === "setup"
                   ? "Sign up for Handpick"
@@ -600,6 +557,19 @@ function App() {
                 <MapPin size={15} />
                 {u.recruiter.location} · USD
               </span>
+              {info.trialDays > 0 && (
+                <p className="trial-note">
+                  <b>{info.trialDays} days free.</b> Nothing is charged today.
+                  Your card is first charged on{" "}
+                  {new Date(
+                    Date.now() + info.trialDays * 86400000,
+                  ).toLocaleDateString(undefined, {
+                    day: "numeric",
+                    month: "long",
+                  })}{" "}
+                  unless you cancel before then.
+                </p>
+              )}
               <p>
                 Post jobs, review applicants and contact candidates. Renews
                 monthly until canceled.
@@ -615,46 +585,16 @@ function App() {
                 disabled={busy || !info.billing}
                 onClick={beginPayment}
               >
-                {info.demo ? "Simulate payment" : "Continue to Stripe"}{" "}
+                {info.trialDays > 0
+                  ? "Start " + info.trialDays + "-day free trial"
+                  : info.demo
+                    ? "Simulate payment"
+                    : "Continue to Stripe"}{" "}
                 <ArrowRight />
               </button>
             </>
           )}
           {modal.kind === "job" && <JobDetail c={c} j={modal.job} />}
-          {modal.kind === "invite" && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const data = form(e);
-                run(async () => {
-                  await api("invite/" + modal.person.id, data);
-                  await refresh();
-                  close();
-                  say(
-                    modal.person.id.startsWith("example")
-                      ? "Demo invitation recorded."
-                      : "Invitation sent to their Handpick inbox.",
-                  );
-                });
-              }}
-            >
-              <h2>Invite {modal.person.name}</h2>
-              <p>
-                Include your company, role and why they’d be a good fit. They’ll
-                see your name and email.
-              </p>
-              <Field
-                label="Message"
-                area={5}
-                required
-                maxLength={1200}
-                name="message"
-              />
-              <button className="btn fullbtn">
-                Send invitation <ArrowRight />
-              </button>
-            </form>
-          )}
           {modal.kind === "confirm" && (
             <>
               <h2>{modal.title}</h2>
@@ -763,8 +703,10 @@ function ResumeArt() {
         ))}
       </div>
       <svg viewBox="0 0 80 84" className="stars">
-        <path d="M30 15Q34 43 59 46Q34 50 30 78Q26 50 1 46Q26 42 30 15M62 0Q64 15 78 17Q64 19 62 34Q60 19 46 17Q60 15 62 0" />
+        <path d="M30 15Q34 43 59 46Q34 50 30 78Q26 50 1 46Q26 42 30 15" />
+        <path d="M62 0Q64 15 78 17Q64 19 62 34Q60 19 46 17Q60 15 62 0" />
       </svg>
+      <WritingPill />
     </div>
   );
 }
@@ -792,6 +734,7 @@ function Home({ c }) {
             "Canada",
             "USA",
             "Remote",
+            "IT jobs",
           ].map((v) => (
             <a
               key={v}
@@ -804,6 +747,7 @@ function Home({ c }) {
                   Canada: "region=ca",
                   USA: "region=us",
                   Remote: "mode=Remote",
+                  "IT jobs": "q=IT",
                 }[v]
               }
             >
@@ -818,7 +762,7 @@ function Home({ c }) {
             "profile",
             "Upload your resume",
             "Get discovered by recruiters",
-            "seeker",
+            "upload",
           ],
           [
             "builder",
@@ -830,7 +774,7 @@ function Home({ c }) {
             "companies",
             "Explore companies",
             "Read employee reviews",
-            "employer",
+            "company",
           ],
         ].map(([url, title, copy, pic]) => (
           <button
@@ -844,6 +788,8 @@ function Home({ c }) {
             ) : (
               <img src={"/" + pic + ".webp"} alt="" />
             )}
+            {pic === "upload" && <UploadMotion />}
+            {pic === "company" && <ReviewMotion />}
             <span className="caption">
               <span>
                 <b>{title}</b>
@@ -857,18 +803,6 @@ function Home({ c }) {
         ))}
       </div>
       <Jobs c={c} home />
-      <section className="banner" ref={reveal}>
-        <h2>
-          Let your next job <em>find you.</em>
-        </h2>
-        <p>
-          Add your skills and turn on profile discovery to get invitations from
-          recruiters, even when you haven’t applied.
-        </p>
-        <button className="btn" onClick={() => c.open("profile")}>
-          Create a free profile <ArrowUpRight />
-        </button>
-      </section>
     </>
   );
 }
@@ -1089,7 +1023,7 @@ function Jobs({ c, query, home }) {
             ? "Latest jobs"
             : data
               ? data.total.toLocaleString("en-US") +
-                " open role" +
+                (data.category === "IT" ? " open IT role" : " open role") +
                 (data.total === 1 ? "" : "s")
               : "Searching…"}
         </h2>
@@ -1244,20 +1178,6 @@ function Job({ c, j }) {
                 month: "short",
                 year: "numeric",
               })}
-              {j.feed === "Jobicy:remote" && (
-                <>
-                  {" "}
-                  ·{" "}
-                  <a
-                    className="job-source"
-                    href={j.applyUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    via Jobicy
-                  </a>
-                </>
-              )}
             </small>
           ) : (
             !j.owner && <small>Sample job</small>
@@ -1318,12 +1238,6 @@ function ListingDetail({ c, j }) {
       month: "short",
       year: "numeric",
     });
-  const jobicy = j.feed === "Jobicy:remote";
-  const provider = jobicy
-    ? "Jobicy"
-    : j.applyUrl.startsWith("https://jobs.lever.co/")
-      ? "Lever"
-      : "SmartRecruiters";
   return (
     <article className="jobview">
       <div className="jobscroll" tabIndex={0} aria-label="Job details">
@@ -1409,22 +1323,6 @@ function ListingDetail({ c, j }) {
             ))}
           </section>
         ))}
-        <p className="fine">
-          Source ·{" "}
-          {jobicy ? (
-            <a href={j.applyUrl} target="_blank" rel="noopener noreferrer">
-              Jobicy
-            </a>
-          ) : (
-            provider
-          )}
-          {data?.reference && " · " + data.reference} · Last checked{" "}
-          {date(j.checkedAt)}.{" "}
-          {jobicy
-            ? "Open Jobicy for application instructions."
-            : "Apply directly with " + j.company + "."}{" "}
-          Handpick does not send your profile or resume.
-        </p>
         {!!j.active && !data?.closed && (
           <OfferChoice external c={c} api={api} />
         )}
@@ -1438,7 +1336,9 @@ function ListingDetail({ c, j }) {
             target="_blank"
             rel="noopener noreferrer"
           >
-            {jobicy ? "Apply on Jobicy" : "Apply on employer site"}{" "}
+            {j.feed === "Jobicy:remote"
+              ? "Apply externally"
+              : "Apply on employer site"}{" "}
             <ArrowUpRight />
           </a>
         ) : (
@@ -1603,7 +1503,7 @@ function Setup({ c }) {
         </button>
         <button onClick={() => choose("recruiter")}>
           <Users />
-          <b>{c.u.recruiter ? "Company dashboard" : "Find talent"}</b>
+          <b>Handpick Talent</b>
           <span>Build a company profile, post jobs and invite candidates.</span>
           <ArrowRight />
         </button>
@@ -1658,6 +1558,9 @@ function Recruiter({ c }) {
             }
             if (!r) return c.created("recruiter");
             await c.refresh();
+            if (c.route === "recruiter?from=plan") return c.go("talent");
+            if (c.route === "recruiter?from=talent")
+              return location.assign("/talent/#company");
             c.go("account");
             c.say("Profile saved.");
           });
@@ -1884,6 +1787,7 @@ function Profile({ c, query }) {
 }
 function Pricing({ c, locked }) {
   const rate = c.info.recruiterRate;
+  const trial = c.u?.pro ? 0 : c.info.trialDays;
   return (
     <section className="inner center">
       <h2>{locked ? "Start hiring with Handpick" : "Simple pricing"}</h2>
@@ -1892,7 +1796,7 @@ function Pricing({ c, locked }) {
           ? "Post an opening or search the directory for your next hire."
           : "Finding work is free. Pay only for a finished resume or a recruiting plan."}
       </p>
-      <div className="plans">
+      <div className={locked ? "plans company-plan" : "plans"}>
         {[
           [
             "Job seeker",
@@ -1922,7 +1826,8 @@ function Pricing({ c, locked }) {
             "Recruiter",
             rate ? "$" + rate.monthlyUSD : "Local rate",
             rate
-              ? "Per month · " + rate.market
+              ? (trial ? trial + " days free, then monthly · " : "Per month · ") +
+                rate.market
               : "Complete your hiring profile",
             [
               "Post jobs and share direct links",
@@ -1932,40 +1837,48 @@ function Pricing({ c, locked }) {
             c.u?.pro
               ? "Company dashboard"
               : c.u?.recruiter
-                ? "Subscribe"
+                ? trial
+                  ? "Start free trial"
+                  : "Subscribe"
                 : "Create hiring profile",
             c.u?.pro ? "company" : locked || "talent",
           ],
-        ].map(([title, price, label, benefits, cta, url], i) => (
-          <article className="plan" key={title}>
-            <h3>{title}</h3>
-            <h2>{price}</h2>
-            <p>{label}</p>
-            <hr />
-            {benefits.map((v) => (
-              <div className="row benefit" key={v}>
-                <Check size={18} />
-                {v}
-              </div>
-            ))}
-            <button
-              className="btn fullbtn"
-              onClick={() =>
-                i === 1
-                  ? c.go(url)
-                  : i === 2 && c.u?.recruiter && !c.u.pro
-                    ? c.checkout("pro")
-                    : c.open(url)
-              }
-            >
-              {cta}
-              <ArrowUpRight />
-            </button>
-          </article>
-        ))}
+        ].map(([title, price, label, benefits, cta, url], i) =>
+          locked && i !== 2 ? null : (
+            <article className="plan" key={title}>
+              <h3>{title}</h3>
+              <h2>{price}</h2>
+              <p>{label}</p>
+              <hr />
+              {benefits.map((v) => (
+                <div className="row benefit" key={v}>
+                  <Check size={18} />
+                  {v}
+                </div>
+              ))}
+              <button
+                className="btn fullbtn"
+                onClick={() =>
+                  i === 1
+                    ? c.go(url)
+                    : i === 2 && c.u?.recruiter && !c.u.pro
+                      ? c.checkout("pro")
+                      : c.open(url)
+                }
+              >
+                {cta}
+                <ArrowUpRight />
+              </button>
+            </article>
+          ),
+        )}
       </div>
       <p>
         All prices in USD. The recruiter plan renews monthly until canceled.
+        {trial > 0 &&
+          " New recruiters get " +
+            trial +
+            " days free: a card is required and is first charged when the trial ends."}
         {c.u.pro && (
           <span className="rate-context">
             Recruiter pricing is for new subscriptions. Check your billing
@@ -1976,7 +1889,9 @@ function Pricing({ c, locked }) {
           <span className="rate-context">
             <MapPin size={15} />
             Rate based on {c.u.recruiter.location}{" "}
-            <a href="#recruiter">Edit company location</a>
+            <a href={locked ? "#recruiter?from=plan" : "#recruiter"}>
+              Edit company location
+            </a>
           </span>
         )}
         {!c.u.recruiter && (
@@ -1986,144 +1901,6 @@ function Pricing({ c, locked }) {
           </span>
         )}
       </p>
-    </section>
-  );
-}
-function Post({ c }) {
-  return (
-    <section className="narrow">
-      <h2>Post a job</h2>
-      <p>Describe the work, who you’re looking for and what you’ll pay.</p>
-      <form
-        className="gridform"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const data = form(e);
-          c.run(async () => {
-            const posted = await api("jobs", data);
-            await c.refresh();
-            c.go("company?tab=jobs&published=" + posted.shareKey);
-            c.say("Job published.");
-          });
-        }}
-      >
-        <Field label="Job title" name="title" required />
-        <Field
-          label="Company"
-          name="company"
-          defaultValue={c.u?.recruiter?.company}
-          required
-        />
-        <Field label="Location" name="location" required />
-        <Field label="Salary range and currency" name="salary" required />
-        <Field label="Job type" name="type" list={types} />
-        <Field label="Workplace" name="mode" list={modes} />
-        <Field
-          label="Description and requirements"
-          name="description"
-          span
-          area={6}
-          maxLength={5000}
-          required
-        />
-        <Field label="Skills" span name="skills" maxLength={400} required />
-        <JobCriteria />
-        <small className="full">
-          Handpick deletes this job, its application records and its public link
-          30 days after publication. You can close applications earlier.
-        </small>
-        <button className="btn full">
-          Publish job <ArrowUpRight />
-        </button>
-      </form>
-    </section>
-  );
-}
-function Person({ p, c, invite }) {
-  return (
-    <div className="job">
-      {photoURL(p) && (
-        <img alt="" className="hp-headshot" src={photoURL(p)} loading="lazy" />
-      )}
-      <h3>{p.name}</h3>
-      <LinkedInLink value={p.linkedin} />
-      <p>
-        {p.role} · {p.location}
-      </p>
-      <p>{p.skills}</p>
-      <a className="email" href={"mailto:" + p.email}>
-        {p.email}
-      </a>
-      {!!p.hasFile && (
-        <a className="row download" href={"/api/file/" + p.id}>
-          <Download size={16} />
-          Resume PDF
-        </a>
-      )}
-      {invite && (
-        <button
-          className="btn fullbtn"
-          disabled={!!p.invited}
-          onClick={() => c.show({ kind: "invite", person: p })}
-        >
-          {p.invited ? "Invitation sent" : "Send invitation"}
-          <Mail />
-        </button>
-      )}
-    </div>
-  );
-}
-function Talent({ c }) {
-  const [people, fill] = state([]),
-    [query, set] = state(""),
-    [offset, move] = state(0);
-  effect(() => {
-    let ok = true;
-    api("talent?" + new URLSearchParams({ q: query, offset }))
-      .then((x) => ok && fill(x))
-      .catch((e) => c.say(e.message));
-    return () => {
-      ok = false;
-    };
-  }, [query, c.version, offset]);
-  return (
-    <section className="inner">
-      <a className="row" href="#company">
-        <ArrowLeft size={17} /> Company dashboard
-      </a>
-      <h2>Find talent</h2>
-      <p>
-        Search candidates who are open to being contacted. Use their details
-        only for hiring.
-      </p>
-      <form
-        className="search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          move(0);
-          set(form(e).q);
-        }}
-      >
-        <label>
-          <Search />
-          <input
-            name="q"
-            aria-label="Search candidates"
-            placeholder="Name, role, skills or location"
-          />
-        </label>
-        <button className="btn primary">
-          Search <ArrowRight />
-        </button>
-      </form>
-      {c.info.demo && <p>Profiles with example.com addresses are samples.</p>}
-      <div className="jobgrid">
-        {people.slice(0, 12).map((p) => (
-          <Person key={p.id} p={p} c={c} invite />
-        ))}
-      </div>
-      {!people.length && <p>No matching candidates. Try a different skill.</p>}
-      <Pager more={people.length > 12} offset={offset} move={move} />
     </section>
   );
 }
@@ -2166,8 +1943,8 @@ function Account({ c }) {
         <a className="btn outline" href="#recruiter">
           {u.recruiter ? "Edit hiring profile" : "Create hiring profile"}
         </a>
-        <a className="btn" href="#company">
-          Company dashboard
+        <a className="btn" href={u.recruiter ? "/talent/#company" : "/talent/"}>
+          Handpick Talent <ArrowUpRight />
         </a>
         <a className="btn outline" href="#builder">
           Resume builder
@@ -2216,59 +1993,37 @@ function Account({ c }) {
           ))}
         </>
       )}
-      {(!!info.posted.length || u.pro) && (
+      {!!info.posted.length && !u.pro && (
         <>
           <h3>Your job posts</h3>
           {info.posted.map((j) => (
-            <div key={j.id} className="job">
-              <div className="row heading">
-                <b>
-                  {j.title} · {j.company}
-                </b>
-                {j.active ? (
-                  <button
-                    onClick={() =>
-                      c.show({
-                        kind: "confirm",
-                        title: "Close this job?",
-                        text: "The job will no longer appear in search.",
-                        action: async () => {
-                          await api("jobs/" + j.id + "/close", {});
-                          await c.refresh();
-                        },
-                      })
-                    }
-                  >
-                    Close job
-                  </button>
-                ) : (
-                  "Closed"
-                )}
-              </div>
-              {!!j.active && j.shareKey && <JobLink job={j} compact />}
-              {u.pro && (
-                <>
-                  <p>
-                    {info.applicants.filter((a) => a.job === j.id).length}{" "}
-                    applicants
-                  </p>
-                  <div className="jobgrid">
-                    {info.applicants
-                      .filter((a) => a.job === j.id)
-                      .map((a) => (
-                        <Person key={a.id} p={a} c={c} />
-                      ))}
-                  </div>
-                </>
+            <div className="job" key={j.id}>
+              <b>
+                {j.title} · {j.company}
+              </b>
+              {j.active ? (
+                <button
+                  className="btn outline"
+                  onClick={() =>
+                    c.show({
+                      kind: "confirm",
+                      title: "Close this job?",
+                      text: "The job will no longer appear in search.",
+                      action: async () => {
+                        await api("jobs/" + j.id + "/close", {});
+                        await c.refresh();
+                      },
+                    })
+                  }
+                >
+                  Close job
+                </button>
+              ) : (
+                <p>Closed</p>
               )}
+              {!!j.active && j.shareKey && <JobLink job={j} compact />}
             </div>
           ))}
-          <div className="row">
-            <a className="btn" href="#post">
-              Post a job
-            </a>
-            <a href="#talent">Find talent ↗</a>
-          </div>
         </>
       )}
       {!!u.role && (

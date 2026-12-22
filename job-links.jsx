@@ -248,7 +248,7 @@ export function SharedOpening({ c, query, api, Detail }) {
           )}
           <Detail c={c} j={job} />
           {!!job.mine && (
-            <a href="#company?tab=jobs" className="btn">
+            <a href="/talent/#company?tab=jobs" className="btn">
               Manage job posts <ArrowUpRight />
             </a>
           )}

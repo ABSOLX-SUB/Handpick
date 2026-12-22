@@ -17,9 +17,9 @@ import {
   topFit,
   money,
   currencies,
-} from "./talent.js";
+} from "../talent.js";
 import { EmailCandidate, QuickEmail } from "./outreach.jsx";
-import { candidates } from "./company-sample.js";
+import { candidates } from "../company-sample.js";
 
 export const defaults = (j) => ({
   minYears: j?.minYears ?? "",
@@ -218,7 +218,7 @@ export function TalentBrowser({
     saved = tab === "shortlist";
   const [jobId, select] = useState(
     initialJob ||
-      (!live || directory || posted.length === 1
+      (directory || posted.length === 1
         ? String(posted.find((j) => j.active)?.id || posted[0]?.id || "")
         : ""),
   );

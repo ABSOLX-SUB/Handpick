@@ -1,11 +1,14 @@
 {
   "name": "handpick",
   "version": "1.0.0",
+  "workspaces": ["handpick-talent"],
   "description": "",
   "scripts": {
     "test": "node --test",
+    "setup:speech": "node install-speech.js",
     "start": "node --env-file-if-exists=.env server.js",
-    "build": "vite build",
+    "build": "vite build && npm run build:talent",
+    "build:talent": "npm run build --workspace handpick-talent",
     "dev": "npm run build && npm start",
     "sync:scheduled": "node --env-file-if-exists=.env server.js --scheduled-sync",
     "sync": "node --env-file-if-exists=.env server.js --sync"

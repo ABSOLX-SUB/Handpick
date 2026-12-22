@@ -4,7 +4,7 @@ Handpick connects job seekers with employers through public job listings and a p
 
 ## Try it locally
 
-The default local address is [Handpick](http://localhost:4080).
+[Handpick](http://localhost:4080/) is the job seeker site. [Handpick Talent](http://localhost:4080/talent/) is the recruiter site. They have separate web builds and share the same API, session and database.
 
 For a fresh copy, install Node 24, Python 3.12 and Google Chrome, clone the repository or extract the archive, open PowerShell in the project directory and run the following commands.
 
@@ -19,10 +19,12 @@ npm.cmd start
 
 After a restart, use `npm.cmd start`. After an edit, use `npm.cmd run dev` to rebuild and start. Stop an existing server on that port first. The default local address is http://localhost:4080. Set CHROME_PATH if your Chrome executable lives elsewhere.
 
+The recruiter project lives in [handpick-talent](handpick-talent/README.md). Run `npm.cmd run build:talent` to rebuild just the recruiter project. The main build includes both apps.
+
 ### Explore both sides
 
 1. Choose **Sign up** and **Job seeker demo**. On first sign-in, choose **Job seeker** and complete your profile. Upload a sample PDF and turn on discovery if you want to test invitations. Only use fictional data in the shared demo accounts.
-2. Open a separate private window and choose **Sign up**. Select **Recruiter demo**, choose **Find talent**, fill in your hiring profile and select **Save profile**. Pricing becomes available after completing a profile. Choose **Subscribe** and **Simulate payment**. From the company dashboard, choose **Post a job** to publish a role or use **Find talent** to search for the candidate by skill. Send an invitation.
+2. Open a separate private window and choose **Sign up**. Select **Recruiter demo**, choose **Handpick Talent**, fill in your hiring profile and select **Save profile**. Pricing becomes available after completing a profile. Choose **Subscribe** and **Simulate payment**. From the company dashboard, choose **Post a job** to publish a role or use **Find talent** to search for the candidate by skill. Send an invitation.
 3. In the first window, refresh and open the account via the initial at the top right to see the invitation. Apply to a job to share your current profile and PDF with that employer independently of directory visibility. Invitations stay on Handpick. Replies open your mail app.
 4. Open **Resume builder**, choose a template, select a major and complete the questions. In **Review**, try different fonts and spacing. Choose PDF or Word as the first file and simulate checkout. Open **Purchased resumes** in the account and download the other format.
 
@@ -58,6 +60,7 @@ The server imports public employer listings through the [SmartRecruiters Posting
 
 - The first successful import with jobs hides the starter sample jobs. The importer stores public listing metadata and a link to the original posting, never applicant data. Job details show employer-provided descriptions, requirements and additional information when available. SmartRecruiters details are fetched when opened and cached for six hours. Lever details come from the latest feed. Applications open on the employer site or the original Jobicy posting. Jobs posted directly to Handpick keep the in-app application process.
 - The importer updates listings by employer and posting ID. A successful snapshot closes absent listings for that feed. An incomplete request preserves the last successful data. During automatic sync, entries without confirmation for 72 hours are hidden. Saved links to closed jobs remain marked closed.
+- Search for [IT jobs](http://localhost:4080/#jobs?q=IT) or [IT jobs in Sri Lanka](http://localhost:4080/#jobs?q=IT&region=lk). Handpick uses job titles, technical categories and the IT role list. It also supports searches such as `IT support jobs in Colombo`. Employer industry alone does not qualify a role. Unusual titles can be missed.
 - The homepage opens with 12 jobs. **Show more jobs** appends 12 at a time. **Automatic** prioritizes a supported country from the profile location or falls back to the device time zone. This is an estimate. Use the country selector to change it or select **Newest worldwide** for chronological results. A manual choice persists in the browser. An explicit location search overrides this preference.
 - Choose **Canada** or **USA** from the homepage or **Find jobs**. Combine these with **Remote only** or select **Work from anywhere** for listings explicitly marked worldwide. Check residency, work authorization and time zone requirements in the full posting. A single listing open to both Canada and the US appears under both country filters and only once in combined results. Select **Gulf countries** for all six countries or choose one from the menu. Job availability can change between refreshes. Check source permissions and branding requirements before public redistribution.
 - Each account can hold both a job seeker profile and a hiring profile. The directory lists only candidates who opted in. A completed hiring profile and a subscription are required for recruiter access. Direct access to pricing stays gated until at least one profile exists.
@@ -94,7 +97,7 @@ Enable **Email me matching jobs** when editing a candidate profile, or **Turn on
 4. Each digest includes up to five active, recent matches from the last seven days. Own jobs, prior applications, previously sent listings and expired jobs are excluded. A day with no new results produces no email. On a failed request the listings remain eligible the next evening. The `alert_days` table records delivery status. A provider acceptance does not guarantee inbox delivery.
 5. Subscribers can disable alerts from their account, via the confirmation link in an email, or via the one-click unsubscribe header. A later opt-in generates a new token.
 
-## Find talent pricing
+## Handpick Talent pricing
 
 New subscriptions cost USD 100 per month for Sri Lankan companies and USD 250 per month elsewhere. The server sends only the applicable rate. Enter a city and country in the hiring profile, especially for small towns or ambiguous place names. The server recognizes Sri Lanka by its name, LK or LKA and common local cities. Unrecognized locations default to the international rate. A job seeker without a company profile sees an estimate based on their saved profile location. Checkout requires a hiring profile and recalculates the price using the saved company location. A stale quote must be refreshed.
 
@@ -102,7 +105,7 @@ The location is self-reported. Job searches, browser time zones and individual p
 
 ## Share a job
 
-After publishing, open [Job posts](http://localhost:4080/#company?tab=jobs). Choose **Copy link** beside a job or select its title to open the sharing panel. **Share by email** starts an editable message in the device's mail app. Connected recruiter drafts also include the published role link. The recipient can open the link without signing in. Candidates sign in to apply. Closing the role marks its page closed and blocks new applications.
+After publishing, open [Job posts](http://localhost:4080/talent/#company?tab=jobs). Choose **Copy link** beside a job or select its title to open the sharing panel. **Share by email** starts an editable message in the device's mail app. Connected recruiter drafts also include the published role link. The recipient can open the link without signing in. Candidates sign in to apply. Closing the role marks its page closed and blocks new applications.
 
 Each company posting has a unique random key stored in the jobs table for the lifetime of the listing. Existing direct postings receive one on startup. Preview links are separate, read-only examples. Custom previews include the sample job text in the URL, so use fictional data only. Localhost links work on the same computer. For external recipients, deploy Handpick at an HTTPS origin, configure BASE_URL, then copy the job link from that site.
 
@@ -146,13 +149,17 @@ Imported jobs use a local employer mark matched by the feed identifier. The same
 Cards animate once when they enter the viewport. Show more jobs brings the next row into view. The floating arrow tracks page progress and returns to the top. These interactions respect the device's reduced motion setting.
 
 
-## Company dashboard
+## Handpick Talent dashboard
 
-[Find talent](http://localhost:4080/#company) opens the company dashboard. Visitors can try the Serendib Studio preview with fictional jobs and people. Preview changes stay in the current tab and can be reset. Use Start hiring to create a recruiter profile. An active recruiter account manages its own posts, applicants, shortlist and invitations. A candidate who disables discovery disappears from the directory and remains visible to an employer they applied to through that application.
+For live one-to-one interview transcription, run `npm.cmd run setup:speech` once before starting the server. This installs the pinned English speech model locally. The [first interview guide](handpick-talent/README.md#first-interviews) covers tab sharing, transcript review, privacy and the nine checks. Written review works without the speech model.
+
+[Handpick Talent](http://localhost:4080/talent/) introduces the hiring tools. Choose **Sign in** for the company sign-in flow, **Start hiring** to set up your recruiter profile, or **Explore demo** to try the [company dashboard](http://localhost:4080/talent/#company). Visitors can try the Serendib Studio preview with fictional jobs and people. Preview changes stay in the current tab and can be reset. An active recruiter account manages its own posts, applicants, shortlist and invitations. A candidate who disables discovery disappears from the directory and remains visible to an employer they applied to through that application.
+
+In **Overview** or **Job posts**, search by title, location, work mode or skill. Filter by status and sort by column heading or use the sort menu on small screens. Select an application count to see that job’s applicants, or select the sparkles icon to review resumes for that role. **Export** saves all matching rows as a CSV, including jobs on other pages. It contains job details and aggregate counts only. The per-job shortlist count includes applicants for that role who are also on the company shortlist.
 
 ### Python CV agent
 
-Open [AI resume review](http://localhost:4080/#company?tab=ai) and choose a company job. Edit the required and preferred skill tags with Enter or commas. Set minimum experience in years, work mode, job location, radius and a monthly salary cap with its currency. Choose a candidate source and press **Compare resumes**. These edits apply only to the current comparison. **Reset to job** restores the original posting. The sample Product Designer job works without signing in on the local demo. Try **Company database** and **Load sample CVs** to compare six fictional records. Demo mode uses a temporary SQLite database and a simulated Google Drive folder. **Upload CVs** runs the real parser, even in the local demo. Use fictional documents for testing.
+Open [AI resume review](http://localhost:4080/talent/#company?tab=ai) and choose a company job. Edit the required and preferred skill tags with Enter or commas. Set minimum experience in years, work mode, job location, radius and a monthly salary cap with its currency. Choose a candidate source and press **Compare resumes**. These edits apply only to the current comparison. **Reset to job** restores the original posting. The sample Product Designer job works without signing in on the local demo. Try **Company database** and **Load sample CVs** to compare six fictional records. Demo mode uses a temporary SQLite database and a simulated Google Drive folder. **Upload CVs** runs the real parser, even in the local demo. Use fictional documents for testing.
 
 The Node API in cv-agent.js checks recruiter access, job ownership and the selected pool. It starts cv_agent.py as a short-lived process with JSON over standard input and output. The worker reads text and uses the bundled MiniLM model for related skills. No hosted AI key is required for this review. cv-review.jsx displays the evidence, source label and PDF page where available.
 
@@ -194,7 +201,7 @@ Keep Express for accounts, billing and recruiter permissions. The bundled local 
 
 Search directly in **Discover talent**, **Find talent**, **Applicants** or **Shortlist**. For example, enter `Figma 4+ years` or select an experience minimum. Search checks the role, skills, location, name and work summary. An explicit minimum excludes unreported experience. Compared profiles can also be searched by matching skills found in PDF text.
 
-Choose a job in [Applicants](http://localhost:4080/#company?tab=applicants) or [Find talent](http://localhost:4080/#company?tab=talent). Use **Find best fit** to compare the whole eligible pool. Your search then narrows those results. In the local preview, a sample comparison runs when you select a role under Applicants. Use the sliders button to change the minimum years, monthly pay ceiling and radius for a comparison. Candidates can add relevant work history, years in their field and expected monthly pay under Edit profile. Employers set default criteria when posting.
+Choose a job in [Applicants](http://localhost:4080/talent/#company?tab=applicants) or [Find talent](http://localhost:4080/talent/#company?tab=talent). Use **Find best fit** to compare the whole eligible pool. Your search then narrows those results. In the local preview, a sample comparison runs when you select a role under Applicants. Use the sliders button to change the minimum years, monthly pay ceiling and radius for a comparison. Candidates can add relevant work history, years in their field and expected monthly pay under Edit profile. Employers set default criteria when posting.
 
 The quick comparison on these two tabs uses the existing Node matcher. It reads profile skills, work summaries and up to 40 pages of PDF text. It identifies recognized English skill terms from matching.js. The local [MiniLM model](https://huggingface.co/Xenova/all-MiniLM-L6-v2) compares recognized terms for semantic similarity. Direct skill counts come first, then the number of confirmed preferences, then AI-suggested related skills. The best-fit badge requires at least half of recognized job skills to match directly. Exact ties share the badge. Unknown values cannot confirm a preference. Higher experience above the threshold or asking for less than the budget earns no extra credit. The checks compare monthly amounts only within the same currency. Only recognized skill terms reach the local model. Separate rules compare the optional experience, salary and city criteria. Names do not contribute to ordering. Related skills need confirmation. The process caches recognized terms by PDF digest in memory for up to 4,096 files. It never uploads resumes to an external AI service for matching. The separate resume writing feature has its own setup.
 
@@ -220,7 +227,7 @@ Reports from signed-in readers are recorded in the review_flags table by review 
 
 ## Recruiter email
 
-Open [Applicants](http://localhost:4080/#company?tab=applicants) and select **Email candidate**. Choose Gmail or Outlook. A draft uses the candidate's name, the selected role, the employer, and a matched skill if available. Choose **Job interest** or **Ask a question**. Both drafts can be edited. A connected mailbox also shows a ready-to-send draft directly on the top match. Only a click on the send button submits an email. No automatic background sends occur. Replies go to the recruiter’s connected mailbox.
+Open [Applicants](http://localhost:4080/talent/#company?tab=applicants) and select **Email candidate**. Choose Gmail or Outlook. A draft uses the candidate's name, the selected role, the employer, and a matched skill if available. Choose **Job interest** or **Ask a question**. Both drafts can be edited. A connected mailbox also shows a ready-to-send draft directly on the top match. Only a click on the send button submits an email. No automatic background sends occur. Replies go to the recruiter’s connected mailbox.
 
 The public preview and accounts using DEMO=true only simulate connection and sending. The preview uses example addresses. **Invitations** includes a separate email activity history. A provider acceptance records submission, with delivery still subject to the mail system. If the status is uncertain, check the connected mailbox's Sent folder first.
 

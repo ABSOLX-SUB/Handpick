@@ -1,4 +1,4 @@
-import { jobURL } from "./job-links.jsx";
+import { jobURL } from "../job-links.jsx";
 import React, {
   createContext,
   useContext,

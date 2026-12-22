@@ -55,6 +55,13 @@ export function Policy({ info, cookies = false }) {
               Closing a tab may leave it in place, especially when your browser
               restores sessions.
             </p>
+            <p>
+              In local demo mode, <strong>hpStudio</strong> keeps preview
+              interview results and bookings separate between browsers when
+              signed out. It expires after one day of inactivity. This tab also
+              remembers which demo scheduling connections you enabled. Only use
+              fictional information in the demo.
+            </p>
           </Part>
           <Part title="Preferences and drafts">
             <p>
@@ -269,6 +276,91 @@ export function Policy({ info, cookies = false }) {
               available to the importing recruiter for up to 30 minutes in
               server memory. Recruiters can clear them sooner. They are never
               added to the public directory.
+            </p>
+          </Part>
+          <Part title="Interview scheduling">
+            <p>
+              A recruiter can connect Google Calendar to check a proposed time
+              on their primary calendar, create a meeting and email you a
+              calendar invitation. Google receives your name, email, role,
+              meeting time, link and invitation note. For a Zoom interview we
+              also send Zoom the company, role, start time and duration to
+              create the meeting. For a Teams interview, Microsoft checks the
+              organizer’s Outlook Calendar and receives the invitation details
+              to create the Teams meeting and invite the candidate. Scheduling
+              never starts transcription.
+            </p>
+            <p>
+              Handpick keeps the booking details and meeting identifiers until
+              cancellation or the hourly cleanup after 30 days from the end of
+              the interview. Demo bookings expire after 24 hours. Recruiters can
+              cancel upcoming bookings in Handpick. Contact the organizer to
+              change an invitation.
+            </p>
+            <p>
+              We store the connected account email and an encrypted access
+              credential. Disconnecting removes the credential. Deleting a
+              recruiter account removes its Handpick records. Meetings,
+              invitations and replies may remain with Google, Zoom, Microsoft or
+              the people invited. Cancel upcoming meetings before disconnecting.
+            </p>
+          </Part>
+          <Part title="Self-guided voice and text interviews">
+            <p>
+              Companies create a question plan and can share an interview link.
+              Anyone with an active link can see the introduction and answer
+              questions. Only the recruiting account can access submitted
+              responses. Companies can optionally use OpenAI to draft questions
+              from a role title, objective and skills. The interview uses local
+              models to process your answers.
+            </p>
+            <p>
+              You can type or allow microphone access. We process short audio
+              segments on our server to produce editable text without saving
+              recordings. Continuing sends your current answer for follow-up
+              suggestions. Leaving before submission discards the draft.
+            </p>
+            <p>
+              When you submit, Handpick saves your name, email, answers,
+              follow-ups, evidence checks, submission date and review status for
+              the hiring company. It can delete responses early. Handpick
+              removes the link and its responses 30 days after link creation, or
+              after 24 hours in the demo. Pausing a link stops new submissions.
+              Contact the employer to correct or remove a submitted response or
+              ask about copies it retained.
+            </p>
+          </Part>
+          <Part title="Live calls and single-answer review">
+            <p>
+              Recruiters should explain the review to the candidate, get
+              permission and remove names, contact details and sensitive
+              information before submitting a written interview excerpt or
+              transcript. Handpick processes the text on its server with a local
+              model and language rules to highlight relevant text and suggest a
+              follow-up question. We do not send it to a third-party AI service,
+              use it for training or save the answer or feedback to an account
+              or database.
+            </p>
+            <p>
+              For live transcription, the recruiter must get everyone’s
+              agreement before sharing a meeting tab with audio and enabling the
+              microphone. Handpick processes short audio segments in server
+              memory using a local speech model. It does not save recordings or
+              send audio to an external transcription service. The browser
+              requires screen sharing to supply tab audio. Handpick does not
+              process or transmit video. Muting the meeting does not mute
+              Handpick. Stop listening in Handpick to end both audio inputs. A
+              participant who wants to stop should tell the recruiter.
+            </p>
+            <p>
+              The recruiter can correct the transcript before review. The
+              transcript and feedback clear when the recruiter clears them or
+              leaves the tool. The mark covers questions, actions and results in
+              the conversation. We do not assess appearance, tone of voice,
+              personality or honesty. Transcription and feedback can miss
+              context. The hiring team should check it against the full
+              conversation and make its own decisions. Contact the employer
+              about interview records they keep separately.
             </p>
           </Part>
           <Part title="Public posts, company reviews and contact">
