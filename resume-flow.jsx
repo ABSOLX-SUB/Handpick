@@ -894,10 +894,17 @@ export function ResumeFlow({
             </div>
             <div className="rf-box rf-files">
               <h3>
-                <LockKeyhole size={19} /> Get both files
+                {c.info.freeResumes ? (
+                  <Download size={19} />
+                ) : (
+                  <LockKeyhole size={19} />
+                )}{" "}
+                Get both files
               </h3>
               <p>
-                One payment removes the Handpick watermark from this version.
+                {c.info.freeResumes
+                  ? "Free for now, with no card and no watermark."
+                  : "One payment removes the Handpick watermark from this version."}{" "}
                 Choose which file to download first.
               </p>
               <div className="rf-formats">
@@ -933,9 +940,11 @@ export function ResumeFlow({
                 }}
               >
                 <Download size={17} />
-                {complete
-                  ? "Unlock PDF & Word · $" + pdfPriceUSD
-                  : "Continue to download"}
+                {c.info.freeResumes
+                  ? "Download PDF & Word · Free"
+                  : complete
+                    ? "Unlock PDF & Word · $" + pdfPriceUSD
+                    : "Continue to download"}
               </button>
             </div>
             <button className="rf-edit" onClick={() => move(1)}>

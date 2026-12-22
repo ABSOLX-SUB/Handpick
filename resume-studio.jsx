@@ -100,6 +100,7 @@ export const demoFor = (index) => {
     : examples[templates[index]?.layout % examples.length] || example;
 };
 export function ResumeStudio({
+  free,
   editing,
   guideLink,
   showGuide,
@@ -162,9 +163,10 @@ export function ResumeStudio({
               <p>
                 {layouts.length +
                   " layouts in five colors. Add a photo and LinkedIn link, or keep it simple."}{" "}
-                {complete && (
+                {(free || complete) && (
                   <>
-                    Get PDF and Word for <b>{"$" + pdfPriceUSD}</b>.
+                    Get PDF and Word for{" "}
+                    <b>{free ? "free" : "$" + pdfPriceUSD}</b>.
                   </>
                 )}
               </p>

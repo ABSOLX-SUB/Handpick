@@ -108,10 +108,9 @@ export function configProblems(env) {
     env.ONEPAY_HASH_SALT,
   ].map((v) => String(v || "").trim());
   const onepayAny = onepayParts.some(Boolean);
-  const onepayAll =
-    onepayParts.every(
-      (v) => v && !/\s/.test(v) && !PLACEHOLDER_RE.test(v),
-    );
+  const onepayAll = onepayParts.every(
+    (v) => v && !/\s/.test(v) && !PLACEHOLDER_RE.test(v),
+  );
   if (onepayAny && !onepayAll)
     errors.push(
       "ONEPAY_APP_ID, ONEPAY_APP_TOKEN and ONEPAY_HASH_SALT must all be set together with valid values.",
@@ -142,7 +141,7 @@ export function configProblems(env) {
     );
   if (!env.STRIPE_SECRET_KEY && !onepayAll)
     warnings.push(
-      "No payment gateway is configured (OnePay or Stripe). The free trial works, but nobody can buy a plan or a resume.",
+      "No payment gateway is configured (OnePay or Stripe). The free trial works, resume downloads are free, and nobody can buy a plan.",
     );
   if (
     !env.PRIVACY_OPERATOR ||

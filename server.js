@@ -360,6 +360,8 @@ const onepay = installOnePay({
   base,
   env,
 });
+// Resumes are free until a payment gateway is connected, then the price applies.
+const freeResumes = !demo && !onepay.configured && !stripe;
 app.post("/api/demo", (req, res) => {
   check(demo, "Demo disabled", 403);
   const recruiter = req.body.recruiter === true;
@@ -389,6 +391,7 @@ app.get("/api/me", async (req, res) => {
     aiReview: aiReview(env, demo),
     speech: speechAvailable,
     billing: !!(onepay.configured || stripe || demo),
+    freeResumes,
     paymentProvider: demo
       ? "demo"
       : onepay.configured
@@ -474,7 +477,7 @@ app.get("/api/me", async (req, res) => {
         )
       : [],
     inbox: all(
-      "SELECT coalesce(r.name||' Â· '||r.company,u.name) name,u.email,i.message FROM invites i JOIN users u ON u.id=i.sender LEFT JOIN recruiters r ON r.id=i.sender WHERE target=? ORDER BY created DESC",
+      "SELECT coalesce(r.name||' · '||r.company,u.name) name,u.email,i.message FROM invites i JOIN users u ON u.id=i.sender LEFT JOIN recruiters r ON r.id=i.sender WHERE target=? ORDER BY created DESC",
       id,
     ),
     downloads: all(
@@ -513,9 +516,9 @@ app.get("/api/jobs", (req, res) => {
       ...terms(
         regionCode(search.keywords) === region && region ? "" : search.keywords,
       ),
-      ...terms(
-        regionCode(location) === region && region ? "" : location,
-      ).map((w) => "{location mode} : " + w),
+      ...terms(regionCode(location) === region && region ? "" : location).map(
+        (w) => "{location mode} : " + w,
+      ),
     ];
   const filters = ["active=1"],
     params = [];
@@ -932,7 +935,11 @@ app.post("/api/delete", auth, async (req, res) => {
 app.post("/api/trial", auth, (req, res) => {
   const { id } = req.user;
   check(recruiter(id), "Create your hiring profile first.", 403);
-  check(!isPro(req.user), "Your plan is already active. Refresh the page.", 409);
+  check(
+    !isPro(req.user),
+    "Your plan is already active. Refresh the page.",
+    409,
+  );
   const until = Date.now() + trialDays * 86400000;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -966,11 +973,22 @@ async function checkout(req, res) {
     hiring = recruiter(u.id);
   check(["pro", "pdf"].includes(req.body.plan), "Choose a valid plan.");
   check(plan ? hiring : u.role || hiring, "Complete your profile first.", 403);
+  const free = !plan && freeResumes;
   check(
-    demo || onepay.configured || stripe,
+    free || demo || onepay.configured || stripe,
     "Checkout is not configured yet.",
   );
-  const amount = plan ? recruiterRate(hiring.location).monthlyUSD : pdfPriceUSD;
+  // A page opened during the free period must not lead to a surprise charge.
+  check(
+    free || req.body.free !== true,
+    "Resume downloads are no longer free. Refresh the page to see the price.",
+    409,
+  );
+  const amount = plan
+    ? recruiterRate(hiring.location).monthlyUSD
+    : free
+      ? 0
+      : pdfPriceUSD;
   if (plan) {
     check(!isPro(u), "Your plan is already active.");
     check(
@@ -1003,13 +1021,34 @@ async function checkout(req, res) {
     clean(d.name);
     clean(d.role);
     clean(d.email, 250);
+    const draft = JSON.stringify(d);
+    if (free) {
+      // Downloading an unchanged resume again reuses the saved version.
+      const same = one(
+        "SELECT id FROM downloads WHERE uid=? AND paid=1 AND draft=?",
+        u.id,
+        draft,
+      );
+      if (same) return res.json({ download: same.id, amountUSD: 0 });
+      check(
+        one(
+          "SELECT count(*) n FROM downloads WHERE uid=? AND created>?",
+          u.id,
+          Date.now() - 86400000,
+        ).n < 20,
+        "You have saved 20 resume versions today. Try again tomorrow, or download a saved one from your account.",
+        429,
+      );
+    }
     run(
-      "INSERT INTO downloads(id,uid,draft,created) VALUES(?,?,?,?)",
+      "INSERT INTO downloads(id,uid,draft,paid,created) VALUES(?,?,?,?,?)",
       id,
       u.id,
-      JSON.stringify(d),
+      draft,
+      Number(free),
       Date.now(),
     );
+    if (free) return res.json({ download: id, amountUSD: 0 });
   }
   if (demo) {
     if (plan) {
@@ -1158,7 +1197,7 @@ app.get(
       req.params.id,
       req.user.id,
     );
-    check(order, "A paid download is required.", 403);
+    check(order, "This resume is not available in your account.", 403);
     const format = req.query.format ?? "pdf";
     check(format === "docx" || format === "pdf", "Choose PDF or Word.");
     res.set("Cache-Control", "private, no-store");
@@ -1252,7 +1291,11 @@ app.post(
         : { summary: string },
       maxTokens: whole ? 2000 : 300,
     });
-    check(draft.summary, "Writing assistant unavailable. Try again later.", 503);
+    check(
+      draft.summary,
+      "Writing assistant unavailable. Try again later.",
+      503,
+    );
     if (!whole) return res.json({ text: draft.summary });
     check(
       draft.skills && draft.experience.length <= 4000,
@@ -1277,9 +1320,13 @@ const services = {
 installMail({ ...services, base: tools, env });
 installMatching({ ...services, env });
 installInterviews(services);
-const { inviteAccess, studioAccess } = installStudio({...services,env,isPro});
+const { inviteAccess, studioAccess } = installStudio({
+  ...services,
+  env,
+  isPro,
+});
 installSchedule({ ...services, studioAccess, base: tools, env });
-installSpeech({...services,inviteAccess});
+installSpeech({ ...services, inviteAccess });
 installCV({ ...services, base: tools, env });
 installReviews(services);
 app.use("/api", (req, res) =>
@@ -1298,30 +1345,27 @@ const files = {
 if (talent) {
   const hiringHost = new URL(talent).hostname;
   // Each page has one address. Browsers keep the #part of a link on redirects.
-  app.get(
-    ["/", "/index.html", "/talent", "/talent/index.html"],
-    (req, res) => {
-      const here = req.hostname === hiringHost,
-        hiring = here || req.path.startsWith("/talent");
-      if (here !== hiring || req.path !== "/")
-        return res.redirect(
-          (hiring ? talent : base) + "/" + new URL(req.originalUrl, base).search,
-        );
-      const html = readFileSync(
-        (hiring ? "handpick-talent/" : "") + "dist/index.html",
-        "utf8",
+  app.get(["/", "/index.html", "/talent", "/talent/index.html"], (req, res) => {
+    const here = req.hostname === hiringHost,
+      hiring = here || req.path.startsWith("/talent");
+    if (here !== hiring || req.path !== "/")
+      return res.redirect(
+        (hiring ? talent : base) + "/" + new URL(req.originalUrl, base).search,
       );
-      res
-        .set("Cache-Control", "no-cache")
-        .type("html")
-        .send(
-          html.replace(
-            "<html",
-            '<html data-jobs="' + base + '/" data-talent="' + talent + '/"',
-          ),
-        );
-    },
-  );
+    const html = readFileSync(
+      (hiring ? "handpick-talent/" : "") + "dist/index.html",
+      "utf8",
+    );
+    res
+      .set("Cache-Control", "no-cache")
+      .type("html")
+      .send(
+        html.replace(
+          "<html",
+          '<html data-jobs="' + base + '/" data-talent="' + talent + '/"',
+        ),
+      );
+  });
 }
 app.use("/talent", express.static("handpick-talent/dist", files));
 app.use(express.static("dist", files));
@@ -1340,7 +1384,11 @@ app.use((err, req, res, next) => {
       req.path,
       err.name,
       err.code || "",
-      err.stack?.split("\n").filter((line) => /^\s+at /.test(line)).slice(0, 4).join("\n"),
+      err.stack
+        ?.split("\n")
+        .filter((line) => /^\s+at /.test(line))
+        .slice(0, 4)
+        .join("\n"),
     );
   if (res.headersSent) return next(err);
   res.status(err.http || err.status || 500).json({

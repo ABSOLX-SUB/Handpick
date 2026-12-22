@@ -19,14 +19,23 @@ export function ResumePayment({
   pay,
   close,
 }) {
+  const free = info.freeResumes;
   const needsProfile = info.user && !ready;
   const first = draft.format === "docx" ? "Word" : "PDF";
   return (
     <div className="rp-checkout">
       <div className="rp-eyebrow">
-        <LockKeyhole size={15} /> One-time payment
+        {free ? (
+          <>
+            <Check size={15} /> No card needed
+          </>
+        ) : (
+          <>
+            <LockKeyhole size={15} /> One-time payment
+          </>
+        )}
       </div>
-      <h2>Unlock your resume</h2>
+      <h2>{free ? "Download your resume" : "Unlock your resume"}</h2>
       <div className="rp-order">
         <div className="rp-receipt">
           <span className="rp-icon">
@@ -37,7 +46,7 @@ export function ResumePayment({
             <small>{templates[draft.template].name}</small>
           </div>
           <strong>
-            {"$" + pdfPriceUSD + " USD"}
+            {free ? "Free" : "$" + pdfPriceUSD + " USD"}
             {info.paymentCurrency === "LKR" && info.paymentRateLKR
               ? " · LKR " +
                 Math.round(pdfPriceUSD * info.paymentRateLKR).toLocaleString(
@@ -54,39 +63,43 @@ export function ResumePayment({
           </span>
         </div>
       </div>
-      <h3>Payment method</h3>
-      <div className="rp-method">
-        <CreditCard size={23} />
-        <div>
-          <b>
-            {info.demo
-              ? "Test card"
-              : info.paymentProvider === "onepay"
-                ? "OnePay (Cards, LankaQR & Banks)"
-                : "Credit or debit card"}
-          </b>
-          <small>
-            {info.demo
-              ? "Demo checkout. No money will be charged."
-              : info.paymentProvider === "onepay"
-                ? "Complete payment securely on OnePay."
-                : info.billing
-                  ? "Enter payment details on Stripe."
-                  : "Online payments are being activated."}
-          </small>
-        </div>
-        {info.billing && (
-          <span className="rp-selected">
-            <Check size={13} />
-          </span>
-        )}
-      </div>
-      {info.billing &&
+      {!free && (
+        <>
+          <h3>Payment method</h3>
+          <div className="rp-method">
+            <CreditCard size={23} />
+            <div>
+              <b>
+                {info.demo
+                  ? "Test card"
+                  : info.paymentProvider === "onepay"
+                    ? "OnePay (Cards, LankaQR & Banks)"
+                    : "Credit or debit card"}
+              </b>
+              <small>
+                {info.demo
+                  ? "Demo checkout. No money will be charged."
+                  : info.paymentProvider === "onepay"
+                    ? "Complete payment securely on OnePay."
+                    : info.billing
+                      ? "Enter payment details on Stripe."
+                      : "Online payments are being activated."}
+              </small>
+            </div>
+            {info.billing && (
+              <span className="rp-selected">
+                <Check size={13} />
+              </span>
+            )}
+          </div>
+        </>
+      )}
+      {(free || info.billing) &&
         (!info.user ? (
           <>
             <p>
               Sign in to keep both downloads in your account. You’ll return here
-              before payment.
+              {free ? " to download." : " before payment."}
             </p>
             <button
               disabled={busy}
@@ -105,8 +118,9 @@ export function ResumePayment({
           >
             <h3>Complete your private profile</h3>
             <p>
-              Confirm these details before payment. Your profile stays hidden
-              from recruiters until you choose to share it.
+              Confirm these details {free ? "to download" : "before payment"}.
+              Your profile stays hidden from recruiters until you choose to
+              share it.
             </p>
             <div className="gridform">
               {[
@@ -136,11 +150,13 @@ export function ResumePayment({
           <button className="btn primary fullbtn" disabled={busy} onClick={pay}>
             {busy
               ? "Processing…"
-              : info.demo
-                ? "Simulate payment"
-                : info.paymentProvider === "onepay"
-                  ? "Continue to OnePay"
-                  : "Continue to Stripe"}{" "}
+              : free
+                ? "Download " + first
+                : info.demo
+                  ? "Simulate payment"
+                  : info.paymentProvider === "onepay"
+                    ? "Continue to OnePay"
+                    : "Continue to Stripe"}{" "}
             <ArrowRight />
           </button>
         ))}

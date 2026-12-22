@@ -216,6 +216,7 @@ function App() {
           monthlyUSD:
             modal.plan === "pro" ? info.recruiterRate.monthlyUSD : undefined,
           draft: modal.draft ? resumeSnapshot(modal.draft) : undefined,
+          free: modal.plan === "pdf" && info.freeResumes,
         }),
       );
     });
@@ -601,7 +602,11 @@ function App() {
                 run(async () => {
                   await api("profile", { ...fields, visible: false });
                   await refresh();
-                  say("Private profile saved. Confirm payment to download.");
+                  say(
+                    info.freeResumes
+                      ? "Private profile saved. Your resume is ready to download."
+                      : "Private profile saved. Confirm payment to download.",
+                  );
                 })
               }
             />
@@ -1904,7 +1909,9 @@ function Pricing({ c, locked }) {
       <p>
         {locked
           ? "Post an opening or search the directory for your next hire."
-          : "Finding work is free. Pay only for a finished resume or a recruiting plan."}
+          : c.info.freeResumes
+            ? "Finding work is free. Resume downloads are free for now too."
+            : "Finding work is free. Pay only for a finished resume or a recruiting plan."}
       </p>
       {!!c.u?.trialEnds && (
         <p className="trial-note" role="status">
@@ -1951,8 +1958,10 @@ function Pricing({ c, locked }) {
           ],
           [
             "Resume builder",
-            "$" + pdfPriceUSD,
-            "Per resume version",
+            "$" + (c.info.freeResumes ? 0 : pdfPriceUSD),
+            c.info.freeResumes
+              ? "Free for now · Later $" + pdfPriceUSD + " per resume version"
+              : "Per resume version",
             [
               layouts.length + " templates in five colors",
               "AI writing assistant",
@@ -2123,7 +2132,7 @@ function Account({ c }) {
       )}
       {info.downloads.length > 0 && (
         <>
-          <h3>Purchased resumes</h3>
+          <h3>Your resumes</h3>
           {info.downloads.map((d, i) => (
             <div className="rf-purchase" key={d.id}>
               <span>
@@ -2390,6 +2399,7 @@ function Builder({ c }) {
         c.go("builder?guide=" + id + (editing ? "&edit=1" : ""))
       }
       complete={complete(c.u)}
+      free={c.info.freeResumes}
       useExample={loadExample}
       draft={d}
       select={choose}

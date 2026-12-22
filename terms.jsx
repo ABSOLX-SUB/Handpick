@@ -27,6 +27,12 @@ export function Terms({ info, refunds = false }) {
             refund a month that has already started, except as described below.
           </p>
           <h3>Resume downloads</h3>
+          {info.freeResumes && (
+            <p>
+              Resume downloads are free for now, so there is nothing to refund.
+              The rule below applies if you buy one after pricing starts.
+            </p>
+          )}
           <p>
             A resume purchase is a digital product that is available
             immediately. Preview it before paying. We do not refund a change of
@@ -85,9 +91,11 @@ export function Terms({ info, refunds = false }) {
           </p>
           <h3>Payments</h3>
           <p>
-            Prices are shown before you pay. A paid recruiter plan renews
-            monthly until canceled. See the <a href="#refunds">refund policy</a>
-            .
+            Prices are shown before you pay.{" "}
+            {info.freeResumes &&
+              "Resume downloads are free for now. We may charge for new versions later, and versions you already saved stay available. "}
+            A paid recruiter plan renews monthly until canceled. See the{" "}
+            <a href="#refunds">refund policy</a>.
           </p>
           <h3>Acceptable use</h3>
           <p>

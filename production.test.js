@@ -282,6 +282,65 @@ test("The free trial works with no payment gateway and is used once", async (t) 
   assert.equal((await other("trial", {})).status, 200);
 });
 
+test("Resumes are free only until a payment gateway is connected", async (t) => {
+  const noGateway = { STRIPE_SECRET_KEY: "", STRIPE_WEBHOOK_SECRET: "" };
+  const draft = {
+    name: "Nila",
+    role: "Engineer",
+    email: "nila@example.com",
+    skills: "SQL",
+    template: 0,
+  };
+  const order = (extra) => ({ plan: "pdf", free: true, draft, ...extra });
+  const profile = {
+    name: "Nila",
+    role: "Engineer",
+    location: "Colombo",
+    skills: "SQL",
+  };
+  await t.test("free, private to its owner and limited", async (t) => {
+    const { signIn } = await start(t, noGateway);
+    const nila = await signIn("nila");
+    assert.equal((await nila("me")).freeResumes, true);
+    assert.equal((await nila("checkout", order())).status, 403);
+    await nila("profile", profile);
+    assert.equal(
+      (await nila("checkout", order({ draft: { template: 999 } }))).status,
+      400,
+    );
+    const first = await nila("checkout", order());
+    assert.equal(first.status, 200);
+    assert.equal(first.amountUSD, 0);
+    // The same resume again is one saved version, not two.
+    assert.equal((await nila("checkout", order())).download, first.download);
+    assert.equal((await nila("me")).downloads.length, 1);
+
+    const other = await signIn("other");
+    assert.equal((await other("download/" + first.download)).status, 403);
+    assert.equal((await nila("checkout", { plan: "pro" })).status, 403);
+
+    for (let i = 1; i < 20; i++)
+      assert.equal(
+        (await nila("checkout", order({ draft: { ...draft, name: "N" + i } })))
+          .status,
+        200,
+      );
+    const extra = order({ draft: { ...draft, name: "One more" } });
+    assert.equal((await nila("checkout", extra)).status, 429);
+    // The limit never blocks a version that is already saved.
+    assert.equal((await nila("checkout", order())).status, 200);
+  });
+  await t.test("paid once a gateway exists", async (t) => {
+    const { signIn } = await start(t);
+    const nila = await signIn("nila");
+    await nila("profile", profile);
+    assert.equal((await nila("me")).freeResumes, false);
+    assert.equal((await nila("checkout", order())).status, 409);
+    const paid = await nila("checkout", order({ free: undefined }));
+    assert.match(paid.url, /^https:\/\/pay\.example/);
+    assert.equal((await nila("me")).downloads.length, 0);
+  });
+});
 test("A paid plan follows a trial and never earns a new one", async (t) => {
   const { event, signIn, wait } = await start(t, { TRIAL_DAYS: "7" });
   const plan = { plan: "pro", monthlyUSD: 100 };
@@ -434,6 +493,42 @@ test("The live site runs the real hiring flow with nothing simulated", async (t)
   });
   assert.equal(written.status(), 503);
   assert.equal((await send(seeker, "demo", {})).status(), 403);
+  // The resume builder gives both files for free, with no payment step.
+  await seeker.evaluate(() =>
+    sessionStorage.setItem(
+      "draft",
+      JSON.stringify({
+        name: "Nila Perera",
+        role: "Engineer",
+        email: "nila@example.com",
+        location: "Colombo",
+        skills: "Kubernetes",
+        template: 0,
+      }),
+    ),
+  );
+  await seeker.goto(base + "/#builder?download=1");
+  await seeker.reload();
+  await seeker.getByText("No card needed").waitFor();
+  assert.doesNotMatch(
+    await seeker.locator(".rp-checkout").innerText(),
+    /\$|payment|stripe/i,
+  );
+  const saving = seeker.waitForEvent("download", { timeout: 20000 });
+  await click(seeker, "Download PDF");
+  assert.equal((await saving).suggestedFilename(), "Handpick-resume.pdf");
+  await seeker.getByText("Your resumes").waitFor();
+  const word = await seeker.request.get(
+    base +
+      (await seeker
+        .locator('.rf-purchase a[href$="format=docx"]')
+        .getAttribute("href")),
+  );
+  assert.equal(word.status(), 200);
+  await seeker.goto(base + "/#pricing");
+  await seeker.getByText(/Free for now/).waitFor();
+  if (process.env.SHOTS)
+    await seeker.screenshot({ path: process.env.SHOTS + "/free-pricing.png" });
 
   await boss.goto(base + "/talent/#company?tab=applicants");
   await boss.reload();

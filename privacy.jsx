@@ -42,9 +42,9 @@ export function Policy({ info, cookies = false }) {
           <Part title="Sign-in and security" expanded>
             <p>
               <strong>hp</strong> keeps you signed in to Handpick and Handpick
-              Talent for up to 30 days. Signing
-              out clears it and ends that session. Expired sign-in records are
-              removed on subsequent sign-ins.
+              Talent for up to 30 days. Signing out clears it and ends that
+              session. Expired sign-in records are removed on subsequent
+              sign-ins.
             </p>
             <p>
               <strong>oauth</strong> checks your return from Google during
@@ -265,11 +265,11 @@ export function Policy({ info, cookies = false }) {
               {info.aiReview
                 ? "If you allow AI reading in Edit profile, we also send your profile and CV text, with the job’s skill list, to OpenAI to find supporting evidence. Without it, recruiters still see a keyword comparison. You can switch it off anytime. Recruiters can also use this on CVs they import. We remove email addresses, links, phone and ID numbers and your account name first. Names and other details written inside a CV may remain. OpenAI may keep requests for up to 30 days to monitor abuse and does not use them to train its models by default. "
                 : "CV text is not sent to an external AI service for these comparisons. "}
-              Results may highlight related skills, stated experience, expected pay and
-              estimated city-to-city distance. Text extraction and rankings can
-              be wrong. Recruiters should check the original documents. Handpick
-              does not automatically reject, hire or contact people based on a
-              score.
+              Results may highlight related skills, stated experience, expected
+              pay and estimated city-to-city distance. Text extraction and
+              rankings can be wrong. Recruiters should check the original
+              documents. Handpick does not automatically reject, hire or contact
+              people based on a score.
             </p>
             <p>
               Companies may supply authorized CVs through uploads, a connected
@@ -390,20 +390,21 @@ export function Policy({ info, cookies = false }) {
           <Part title="Resume builder, payments and service providers">
             <p>
               Drafts stay in this browser tab until you request writing
-              assistance or check out. If AI writing is connected, requesting it
-              sends your target role, skills and work notes (or project notes if
-              you have no work entries) to OpenAI. Omit sensitive information
-              and check the result. Local sample writing uses no external AI
-              service.
+              assistance, download or check out. If AI writing is connected,
+              requesting it sends your target role, skills and work notes (or
+              project notes if you have no work entries) to OpenAI. Omit
+              sensitive information and check the result. Local sample writing
+              uses no external AI service.
             </p>
             <p>
-              At checkout we save the resume draft, including any photo and
-              LinkedIn link you added to it, to generate your PDF and Word files
-              and support repeat downloads. Changes to your candidate profile do
-              not update a purchased resume. Stripe handles live payments and
-              receives purchase details, account references and your billing
-              contact. Handpick retains transaction and subscription references,
-              status and access dates. It does not store card numbers.
+              When you download or check out, we save the resume draft,
+              including any photo and LinkedIn link you added to it, to generate
+              your PDF and Word files and support repeat downloads. Changes to
+              your candidate profile do not update a saved resume. Stripe
+              handles live payments and receives purchase details, account
+              references and your billing contact. Handpick retains transaction
+              and subscription references, status and access dates. It does not
+              store card numbers.
             </p>
             <p>
               {hosting
@@ -437,10 +438,10 @@ export function Policy({ info, cookies = false }) {
             <p>
               The account retains profile details, job match choices,
               invitations, shortlists, remaining reviews, billing references and
-              paid drafts until removed or the account is deleted. Unpaid drafts
-              older than seven days are cleared on subsequent checkouts.
-              External recipients, payment providers and backups may have
-              separate retention periods.
+              paid or free resume downloads until removed or the account is
+              deleted. Unpaid drafts older than seven days are cleared on
+              subsequent checkouts. External recipients, payment providers and
+              backups may have separate retention periods.
             </p>
             <p>
               End any active paid subscription first. Use{" "}
