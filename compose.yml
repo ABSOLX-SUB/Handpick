@@ -1,0 +1,48 @@
+# Set DOMAIN and the other values in .env, then run: docker compose up -d --build
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DEMO: "false"
+      BASE_URL: https://${DOMAIN:?Set DOMAIN in .env}
+      HOST: 0.0.0.0
+      PORT: "4080"
+      TRUST_PROXY: "1"
+      IMPORT_JOBS: "${IMPORT_JOBS:-true}"
+      AUTO_BACKUP: "${AUTO_BACKUP:-true}"
+      CV_PYTHON: /app/.venv/bin/python
+      CHROME_PATH: /usr/bin/chromium
+    volumes:
+      - handpick-data:/app/data
+    init: true
+    shm_size: 512mb
+    mem_limit: 3g
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    restart: unless-stopped
+  proxy:
+    image: caddy:2
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:4080
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      app:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    restart: unless-stopped
+volumes:
+  handpick-data:
+  caddy-data:

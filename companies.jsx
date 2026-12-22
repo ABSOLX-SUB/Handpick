@@ -122,6 +122,7 @@ export default function Companies({ c, api, Modal }) {
   const name = new URLSearchParams(c.route.split("?")[1]).get("name");
   const [data, fill] = useState(null),
     [text, search] = useState(""),
+    [limit, setLimit] = useState(36),
     [editor, edit] = useState(null),
     [error, say] = useState(""),
     [rev, reload] = useState(0);
@@ -178,15 +179,19 @@ export default function Companies({ c, api, Modal }) {
             <Search />
             <input
               type="search"
+              name="company-search"
               value={text}
-              onChange={(e) => search(e.target.value)}
+              onChange={(e) => {
+                search(e.target.value);
+                setLimit(36);
+              }}
               placeholder="Search companies"
               aria-label="Search companies"
             />
           </label>
         </div>
         <div className="jobgrid">
-          {shown.map((d) => (
+          {shown.slice(0, limit).map((d) => (
             <a
               key={d.company}
               className="companytile dashpanel"
@@ -207,6 +212,20 @@ export default function Companies({ c, api, Modal }) {
             </a>
           ))}
         </div>
+        {shown.length > limit && (
+          <div className="more-jobs">
+            <button
+              className="btn outline"
+              onClick={() => setLimit((n) => n + 36)}
+            >
+              Show more companies
+            </button>
+            <small aria-live="polite">
+              Showing {Math.min(limit, shown.length)} of{" "}
+              {shown.length.toLocaleString()} companies
+            </small>
+          </div>
+        )}
         {!shown.length && <p>No companies found.</p>}
       </section>
     );
@@ -326,7 +345,7 @@ export default function Companies({ c, api, Modal }) {
           </article>
           <article className="dashpanel">
             <div className="panelhead">
-              <h3>Open jobs · {data.openings}</h3>
+              <h3>Open jobs · {data.openings.toLocaleString()}</h3>
               <a href={"#jobs?company=" + encodeURIComponent(name)}>View all</a>
             </div>
             {data.jobs.map((j) => (
@@ -420,7 +439,7 @@ export default function Companies({ c, api, Modal }) {
                   {[1, 2, 3, 4, 5].map((n) => (
                     <button
                       type="button"
-                      aria-label={n + " stars"}
+                      aria-label={n + (n === 1 ? " star" : " stars")}
                       key={n}
                       aria-pressed={editor.rating === n}
                       onClick={() => edit({ ...editor, rating: n })}

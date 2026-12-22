@@ -5,7 +5,11 @@
   "description": "",
   "scripts": {
     "test": "node --test",
+    "check:hygiene": "node scripts/verify-hygiene.mjs",
+    "check:auth": "node --env-file-if-exists=.env google-auth.js --check",
+    "check:payments": "node --env-file-if-exists=.env onepay.js --check",
     "setup:speech": "node install-speech.js",
+    "backup": "node --env-file-if-exists=.env backup.js",
     "start": "node --env-file-if-exists=.env server.js",
     "build": "vite build && npm run build:talent",
     "build:talent": "npm run build --workspace handpick-talent",

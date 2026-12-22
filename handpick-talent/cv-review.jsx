@@ -885,6 +885,13 @@ export default function CVReview({
             {busy && !dialog ? busy : "Compare resumes"}
           </button>
         </div>
+        {options?.ai && (
+          <small>
+            Comparing sends CV text to OpenAI after removing contact details.
+            Names inside uploaded files may remain. Only use CVs you are
+            allowed to share.
+          </small>
+        )}
         {error && !dialog && (
           <p role="alert" className="hint">
             {error}
@@ -1063,7 +1070,10 @@ export default function CVReview({
               </p>
               {imported && (
                 <small>
-                  Only explicitly stated details are extracted. Verify the
+                  {result.ai?.read > 0
+                    ? "Years may be estimated from job dates. Other details are extracted only when stated. "
+                    : "Only explicitly stated details are extracted. "}
+                  Verify the
                   source passages, especially for pay and experience.
                 </small>
               )}
@@ -1072,7 +1082,15 @@ export default function CVReview({
                 <p>
                   Direct required skill matches come first, followed by the
                   number of job preferences met, preferred skills and related
-                  skills identified by MiniLM. The badge requires direct matches
+                  skills.{" "}
+                  {result.ai?.read > 0
+                    ? "OpenAI looked for evidence in " +
+                      result.ai.read +
+                      " of " +
+                      rows.length +
+                      " profiles, and Handpick kept only quotes found in the CV. Between equal matches, skills shown in described work rank above skills that are only listed. Profiles marked Basic match use keywords only. "
+                    : "Skills are found by keyword, with related skills suggested by a local model. "}
+                  The badge requires direct matches
                   for all required skills and all selected job preferences.
                   Unknowns, unsupported requirements and unreadable CVs need
                   manual review. Handpick profile fields take priority over CV
@@ -1108,6 +1126,8 @@ export default function CVReview({
                       <b>
                         {x.matches.length} / {result.requirements.length}{" "}
                         required
+                        {x.proven != null &&
+                          " · " + x.proven + " shown in work"}
                       </b>
                       {!imported && bookmark(x)}
                     </div>

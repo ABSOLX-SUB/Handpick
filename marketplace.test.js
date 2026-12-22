@@ -155,6 +155,7 @@ async function startMarket(t, port) {
       DEMO: "true",
       OPENAI_API_KEY: "",
       GOOGLE_CLIENT_ID: "",
+      TRIAL_DAYS: "",
     },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -164,30 +165,24 @@ async function startMarket(t, port) {
   t.after(() => b.close());
   const post = (page, route, data) =>
     page.request.post(base + "api/" + route, { data });
-  // Read the real checkout response before the new document replaces the page.
-  async function subscribe(page, expectedUSD) {
-    let paid;
-    await page.route(
-      base + "api/checkout",
-      async (route) => {
-        const response = await route.fetch();
-        paid = await response.json();
-        await route.fulfill({ response });
-      },
-      { times: 1 },
-    );
-    await click(page, "Start 7-day free trial");
+  async function startTrial(page, monthlyUSD) {
+    const dialog = page.locator("dialog");
+    await dialog.getByText("No card details needed.").waitFor();
+    await dialog.getByText("$" + monthlyUSD + " a month").waitFor();
+    assert.equal(await dialog.locator("input").count(), 0);
+    await click(page, "Start free trial, no card");
     await page.waitForURL(base + "talent/#company");
-    assert.equal(paid.amountUSD, expectedUSD);
-    assert.equal(paid.trialDays, 7);
+    await wait(page, "Free trial: 14 days left.");
+    const { user } = await (await page.request.get(base + "api/me")).json();
+    assert.ok(user.pro && user.trialEnds > Date.now());
   }
-  return { base, b, post, subscribe };
+  return { base, b, post, startTrial };
 }
 test(
   "Handpick search and Sri Lankan recruiter checkout open the right sites",
   { timeout: 25000 },
   async (t) => {
-    const { base, b, post, subscribe } = await startMarket(t, 4189);
+    const { base, b, post, startTrial } = await startMarket(t, 4189);
     const p = await b.newPage();
     p.setDefaultTimeout(7500);
     await p.goto(base);
@@ -350,8 +345,7 @@ test(
     await wait(domestic, "$100");
     assert.doesNotMatch(await domestic.locator("body").innerText(), /\$250/);
     await click(domestic, "Start free trial");
-    await wait(domestic, "$100 / month");
-    await subscribe(domestic, 100);
+    await startTrial(domestic, 100);
     await wait(domestic, "Company dashboard");
     await domestic.close();
   },
@@ -360,7 +354,7 @@ test(
   "job, profile, inbox, billing and PDF flows",
   { timeout: 65000 },
   async (t) => {
-    const { base, b, post, subscribe } = await startMarket(t, 4179);
+    const { base, b, post, startTrial } = await startMarket(t, 4179);
     const [p, r] = await Promise.all([b.newPage(), b.newPage()]);
     let errors = [];
     for (const page of [p, r]) {
@@ -521,7 +515,7 @@ test(
     await click(p, "Browse internships");
     await p.waitForURL(base + "#jobs?type=Internship");
     assert.equal(
-      await p.locator("select[aria-label=type]").inputValue(),
+      await p.getByLabel("Job type").inputValue(),
       "Internship",
     );
     await click(p, "Resume builder");
@@ -775,7 +769,7 @@ test(
     await wait(r, "$250");
     assert.doesNotMatch(await r.locator("body").innerText(), /\$100/);
     await click(r, "Start free trial");
-    await wait(r, "$250 / month");
+    await wait(r, "Start free trial, no card");
     assert.equal(
       (
         await r.request.post(base + "api/checkout", {
@@ -784,7 +778,7 @@ test(
       ).status(),
       409,
     );
-    await subscribe(r, 250);
+    await startTrial(r, 250);
     await r
       .getByRole("link", { name: "Handpick Talent", exact: true })
       .waitFor();
@@ -997,6 +991,7 @@ test(
     await p.locator(".winner .compact").getByText("Simulate send").click();
     await click(p, "Invitations");
     await wait(p, "Email activity");
+    await p.locator(".email-history .dashline").nth(1).waitFor();
     assert.equal(await p.locator(".email-history .dashline").count(), 2);
     await p.locator(".mailbox-button").click();
     await click(p, "Disconnect");
@@ -1111,6 +1106,8 @@ test(
       "builder?edit=1",
       "privacy",
       "cookies",
+      "terms",
+      "refunds",
       "company",
       "company?tab=ai",
       "company?tab=jobs",

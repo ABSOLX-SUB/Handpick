@@ -101,6 +101,7 @@ export function TalentSearch({ query, setQuery, submit }) {
         <Search size={18} />
         <input
           type="search"
+          name="q"
           aria-label="Search candidates"
           placeholder="Role, skill, experience or city"
           value={query.q}
@@ -109,6 +110,7 @@ export function TalentSearch({ query, setQuery, submit }) {
         />
       </label>
       <select
+        name="years"
         value={query.years}
         aria-label="Minimum experience"
         onChange={(e) => setQuery({ ...query, years: e.target.value })}
@@ -169,7 +171,7 @@ export function Evidence({ row }) {
     </div>
   );
 }
-export function FitNote() {
+export function FitNote({ ai }) {
   return (
     <details className="fit-note">
       <summary>How matches work</summary>
@@ -178,7 +180,12 @@ export function FitNote() {
         readable resume text. A best-fit badge requires a direct match on at
         least half of those skills. Direct skill matches come first. Ties are
         ordered by how many experience, pay and distance preferences are met,
-        then by related skills identified by the local AI. Meeting a threshold
+        then by related skills identified by AI.{" "}
+        {ai?.read > 0 &&
+          "OpenAI looked for evidence in " +
+            ai.read +
+            " of these profiles, and Handpick kept only quotes found in the resume. Between equal matches, skills shown in described work come first. Profiles marked Basic match use keywords only. "}
+        Meeting a threshold
         counts once. Higher experience or a lower salary does not add points.
         Missing information and different currencies cannot confirm a
         preference.
@@ -287,6 +294,7 @@ export function TalentBrowser({
       <div className="talent-bar">
         {!saved && (
           <select
+            name="job"
             aria-label="Filter by job"
             value={jobId}
             disabled={busy}
@@ -504,6 +512,11 @@ export function TalentBrowser({
                       ? " · PDF mentions " + p.fromPDF.join(", ")
                       : ""}
                   </p>
+                  {p.proof?.map((q) => (
+                    <p key={q.skill}>
+                      {q.skill} · “{q.quote}”
+                    </p>
+                  ))}
                   {!!p.missing.length && (
                     <p>Confirm with candidate · {p.missing.join(", ")}</p>
                   )}
@@ -563,7 +576,7 @@ export function TalentBrowser({
           )}
         </div>
       )}
-      {ranked && <FitNote />}
+      {ranked && <FitNote ai={results.ai} />}
     </>
   );
 }

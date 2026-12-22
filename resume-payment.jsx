@@ -36,7 +36,15 @@ export function ResumePayment({
             <b>PDF &amp; Word</b>
             <small>{templates[draft.template].name}</small>
           </div>
-          <strong>{"$" + pdfPriceUSD + " USD"}</strong>
+          <strong>
+            {"$" + pdfPriceUSD + " USD"}
+            {info.paymentCurrency === "LKR" && info.paymentRateLKR
+              ? " · LKR " +
+                Math.round(pdfPriceUSD * info.paymentRateLKR).toLocaleString(
+                  "en-US",
+                )
+              : ""}
+          </strong>
         </div>
         <div className="rp-note">
           <Check size={15} />
@@ -50,13 +58,21 @@ export function ResumePayment({
       <div className="rp-method">
         <CreditCard size={23} />
         <div>
-          <b>{info.demo ? "Test card" : "Credit or debit card"}</b>
+          <b>
+            {info.demo
+              ? "Test card"
+              : info.paymentProvider === "onepay"
+                ? "OnePay (Cards, LankaQR & Banks)"
+                : "Credit or debit card"}
+          </b>
           <small>
             {info.demo
               ? "Demo checkout. No money will be charged."
-              : info.billing
-                ? "Enter payment details on Stripe."
-                : "Payments are currently unavailable."}
+              : info.paymentProvider === "onepay"
+                ? "Complete payment securely on OnePay."
+                : info.billing
+                  ? "Enter payment details on Stripe."
+                  : "Online payments are being activated."}
           </small>
         </div>
         {info.billing && (
@@ -122,7 +138,9 @@ export function ResumePayment({
               ? "Processing…"
               : info.demo
                 ? "Simulate payment"
-                : "Continue to Stripe"}{" "}
+                : info.paymentProvider === "onepay"
+                  ? "Continue to OnePay"
+                  : "Continue to Stripe"}{" "}
             <ArrowRight />
           </button>
         ))}

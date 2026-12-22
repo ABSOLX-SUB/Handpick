@@ -42,6 +42,7 @@ export function matchesSearch(p, { tokens, min }) {
 export function compareFit(a, b) {
   return (
     b.matches.length - a.matches.length ||
+    (b.proven || 0) - (a.proven || 0) ||
     b.met - a.met ||
     b.related.length - a.related.length
   );

@@ -260,8 +260,11 @@ export function Policy({ info, cookies = false }) {
             </p>
             <p>
               Authorized recruiters can compare profiles and CV text with job
-              requirements using local software and a local AI model. Results
-              may highlight related skills, stated experience, expected pay and
+              requirements using local software and a local AI model.{" "}
+              {info.aiReview
+                ? "If you allow AI reading in Edit profile, we also send your profile and CV text, with the job’s skill list, to OpenAI to find supporting evidence. Without it, recruiters still see a keyword comparison. You can switch it off anytime. Recruiters can also use this on CVs they import. We remove email addresses, links, phone and ID numbers and your account name first. Names and other details written inside a CV may remain. OpenAI may keep requests for up to 30 days to monitor abuse and does not use them to train its models by default. "
+                : "CV text is not sent to an external AI service for these comparisons. "}
+              Results may highlight related skills, stated experience, expected pay and
               estimated city-to-city distance. Text extraction and rankings can
               be wrong. Recruiters should check the original documents. Handpick
               does not automatically reject, hire or contact people based on a
@@ -443,6 +446,11 @@ export function Policy({ info, cookies = false }) {
               <a href="#account">Delete account</a> to remove the account and
               linked records from the active database, including access to paid
               resume files. Clear site data on shared devices as well.
+            </p>
+            <p>
+              If you used the recruiter trial or a paid plan, we keep a coded
+              account ID and the trial end date after deletion, so that each
+              account gets one trial. This record has no name, email or company.
             </p>
           </Part>
           <Part title="Security, younger users and changes">

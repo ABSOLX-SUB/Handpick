@@ -153,6 +153,8 @@ export function HomeClosing({ c, showPricing }) {
             <small>© {new Date().getFullYear()} Handpick</small>
             <a href="#privacy">Privacy policy</a>
             <a href="#cookies">Cookies</a>
+            <a href="#terms">Terms</a>
+            <a href="#refunds">Refunds</a>
             {showPricing && <a href="#pricing">Pricing</a>}
             {c.info.demo && <small className="home-demo">Local demo</small>}
             <div className="home-credit">

@@ -75,7 +75,13 @@ SELECT c.company,e.sourceKey,coalesce(e.openings,0) openings,r.score,coalesce(r.
       "SELECT mode,count(*) n FROM jobs WHERE company=? COLLATE NOCASE AND active=1 GROUP BY mode ORDER BY n DESC",
       name,
     );
-    res.json({ ...company, jobs, locations, workplaces, reviewsList: reviews });
+    res.json({
+      ...company,
+      jobs: jobs.map((j) => ({ ...j, owner: j.owner ? 1 : null })),
+      locations,
+      workplaces,
+      reviewsList: reviews,
+    });
   });
   const limit = rateLimit({ windowMs: 60000, limit: 20 });
   app.post("/api/review", auth, limit, (req, res) => {
@@ -138,6 +144,7 @@ SELECT c.company,e.sourceKey,coalesce(e.openings,0) openings,r.score,coalesce(r.
     res.json({});
   });
   app.post("/api/report-review", auth, limit, (req, res) => {
+    check(Number.isSafeInteger(req.body?.id), "Review unavailable");
     check(
       one(
         "SELECT id FROM reviews WHERE id=? AND uid!=?",

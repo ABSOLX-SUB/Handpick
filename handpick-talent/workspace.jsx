@@ -19,7 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { PlatformCredit, TalentBrand } from "../web-common.jsx";
+import { PlatformCredit, shortDate, TalentBrand } from "../web-common.jsx";
 import { MailSettings } from "./outreach.jsx";
 import { photoURL } from "../profile-details.js";
 
@@ -45,6 +45,8 @@ export default function Workspace({
   const [compact, setCompact] = useState(false);
   const drawer = useRef(null);
   const live = !!c.u?.pro;
+  const trialEnds = live && c.u.trialEnds;
+  const daysLeft = Math.ceil((trialEnds - Date.now()) / 86400000);
   const title = tab === "post" ? "Post a job" : tabs[tab][0];
   const name = profile.company;
   useEffect(() => {
@@ -182,6 +184,16 @@ export default function Workspace({
           )}
         </header>
         <main className="dash">
+          {!!trialEnds && (
+            <p className="trial-note" role="status">
+              <b>
+                Free trial:{" "}
+                {daysLeft > 1 ? daysLeft + " days left" : "last day"}.
+              </b>{" "}
+              It ends on {shortDate(trialEnds)} and nothing is charged.{" "}
+              <a href="/#pricing">See pricing</a>
+            </p>
+          )}
           <div className="work-title">
             <div>
               <div className="work-crumb">
@@ -207,6 +219,8 @@ export default function Workspace({
             </a>
             <a href="/#privacy">Privacy policy</a>
             <a href="/#cookies">Cookies</a>
+            <a href="/#terms">Terms</a>
+            <a href="/#refunds">Refunds</a>
             {c.info.demo && <span>Local demo</span>}
             <PlatformCredit />
           </div>

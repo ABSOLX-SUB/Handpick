@@ -1,0 +1,137 @@
+name: Deploy Production
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_job_sync:
+        description: "Run scheduled job-board sync right after deploy"
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to talent.youhandpick.com
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://talent.youhandpick.com
+    steps:
+      - name: Check deployment secrets configuration
+        id: config
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Production CD is ready — add GitHub Secrets to activate"
+              echo ""
+              echo "Skipped SSH deployment because one or more required secrets are not yet configured in **Settings -> Secrets and variables -> Actions** (or the \`production\` environment):"
+              echo "- \`VPS_HOST\` — VPS IPv4 or hostname"
+              echo "- \`VPS_USER\` — SSH user with Docker Compose access (e.g. \`deploy\` or \`ubuntu\`)"
+              echo "- \`VPS_SSH_KEY\` — Ed25519 private key authorized on the VPS"
+              echo "- \`VPS_PORT\` *(optional, defaults to \`22\`)*"
+              echo "- \`VPS_APP_DIR\` *(optional, defaults to \`/opt/handpick\`)*"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy atomically with pre-deploy backup & automatic rollback
+        if: steps.config.outputs.configured == 'true'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR || '/opt/handpick' }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          RUN_JOB_SYNC: ${{ github.event.inputs.run_job_sync || 'false' }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+          ssh -i ~/.ssh/id_deploy -p "$VPS_PORT" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+            "DEPLOY_SHA='${DEPLOY_SHA}' APP_DIR='${VPS_APP_DIR}' RUN_JOB_SYNC='${RUN_JOB_SYNC}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "$APP_DIR"
+
+          if [ ! -f .env ]; then
+            echo "ERROR: $APP_DIR/.env is missing on VPS." >&2
+            exit 1
+          fi
+          if ! grep -Eq '^DEMO=false$' .env; then
+            echo "ERROR: DEMO=false must be explicitly set in $APP_DIR/.env." >&2
+            exit 1
+          fi
+
+          PREV_SHA=$(git rev-parse HEAD)
+          echo "Previous commit: $PREV_SHA"
+          echo "Target commit:   $DEPLOY_SHA"
+
+          echo "1/5 Running pre-deploy verified SQLite backup..."
+          if docker compose ps --status running --services | grep -qx app; then
+            docker compose exec -T app npm run backup || echo "Pre-deploy backup skipped (fresh DB)."
+          fi
+
+          echo "2/5 Fetching & checking out target commit..."
+          git fetch --prune origin main
+          git reset --hard "$DEPLOY_SHA"
+
+          echo "3/5 Building & rolling containers..."
+          docker compose up -d --build --remove-orphans
+
+          echo "4/5 Waiting for healthy app container..."
+          HEALTHY=false
+          for i in $(seq 1 45); do
+            STATUS=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}starting{{end}}' "$(docker compose ps -q app)" 2>/dev/null || echo "starting")
+            if [ "$STATUS" = "healthy" ]; then
+              HEALTHY=true
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$HEALTHY" != "true" ]; then
+            echo "ERROR: App failed healthcheck after deploy — rolling back to $PREV_SHA!" >&2
+            docker compose logs --tail=80 app || true
+            git reset --hard "$PREV_SHA"
+            docker compose up -d --build --remove-orphans
+            exit 1
+          fi
+
+          echo "5/5 Verifying production non-demo contract..."
+          docker compose exec -T app node --input-type=module -e '
+            const me = await fetch("http://127.0.0.1:4080/api/me").then(r => r.json());
+            if (me.demo !== false) throw new Error("Production server reported demo=true!");
+            console.log("Verified /api/me:", JSON.stringify({ demo: me.demo, google: me.google, billing: me.billing, paymentProvider: me.paymentProvider, aiReview: me.aiReview }));
+          '
+
+          if [ "$RUN_JOB_SYNC" = "true" ]; then
+            echo "Running post-deploy scheduled job sync..."
+            docker compose exec -T app npm run sync:scheduled || true
+          fi
+
+          docker image prune -f >/dev/null 2>&1 || true
+          echo "Deploy complete at $(git rev-parse --short HEAD)."
+          REMOTE
