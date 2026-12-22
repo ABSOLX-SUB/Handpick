@@ -48,7 +48,7 @@ jobs:
               echo "- \`VPS_USER\` — SSH user with Docker Compose access (e.g. \`deploy\` or \`ubuntu\`)"
               echo "- \`VPS_SSH_KEY\` — Ed25519 private key authorized on the VPS"
               echo "- \`VPS_PORT\` *(optional, defaults to \`22\`)*"
-              echo "- \`VPS_APP_DIR\` *(optional, defaults to \`/opt/handpick\`)*"
+              echo "- \`VPS_APP_DIR\` *(optional, defaults to \`/opt/handpick-talent\`)*"
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
@@ -60,7 +60,7 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
-          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR || '/opt/handpick' }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR || '/opt/handpick-talent' }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           RUN_JOB_SYNC: ${{ github.event.inputs.run_job_sync || 'false' }}
@@ -132,6 +132,5 @@ jobs:
             docker compose exec -T app npm run sync:scheduled || true
           fi
 
-          docker image prune -f >/dev/null 2>&1 || true
           echo "Deploy complete at $(git rev-parse --short HEAD)."
           REMOTE

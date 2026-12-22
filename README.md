@@ -132,7 +132,9 @@ compose.yml runs one app container and Caddy, which obtains HTTPS certificates. 
 4. Back up daily, for example from cron: `docker compose exec -T app npm run backup`. It saves a checked copy in data/backups and keeps the latest 14. Copy those files to another machine and encrypt them, since they contain CVs. To restore, stop the app, replace data/handpick.sqlite with a backup, delete handpick.sqlite-wal and handpick.sqlite-shm, and start again.
 5. To update, back up, pull the new code and run step 3 again. The server finishes active requests before stopping.
 
-Run a single app container. SQLite, rate limits, imports and AI allowances live in that process. The GitHub workflow in .github/workflows/test.yml builds and tests every pull request.
+If the server already runs nginx for other sites, follow the notes in compose.nginx.yml. The app then listens only on 127.0.0.1:4180, Caddy never starts, and ops/nginx-talent.conf is the nginx site.
+
+Run a single app container. SQLite, rate limits, imports and AI allowances live in that process. The GitHub workflow in .github/workflows/ci.yml builds and tests every pull request.
 
 ## Before public launch
 
