@@ -43,16 +43,18 @@ export function googleAuthConfig(env, base) {
   const configured =
     isUsableCredential(clientId) && isUsableCredential(clientSecret);
   const origin = new URL(base).origin;
+  // Recruiter tools and the sign-in return live on the Talent address if it has one.
+  const tools = env.TALENT_URL || origin;
   return {
     configured,
     clientId,
     clientSecret,
     origin,
-    redirectUri: origin + "/api/callback",
+    redirectUri: tools + "/api/callback",
     companionRedirects: {
-      gmail: origin + "/api/mail/callback/gmail",
-      calendar: origin + "/api/calendar/callback/google",
-      drive: origin + "/api/cv/drive-return",
+      gmail: tools + "/api/mail/callback/gmail",
+      calendar: tools + "/api/calendar/callback/google",
+      drive: tools + "/api/cv/drive-return",
     },
   };
 }
@@ -110,6 +112,12 @@ export function installGoogleAuth({
   `);
 
   const config = googleAuthConfig(env, base);
+  const site = (path) =>
+    !env.TALENT_URL
+      ? path
+      : path.startsWith("/talent/")
+        ? env.TALENT_URL + path.slice(7)
+        : config.origin + path;
   const makeClient =
     createClient ||
     (() =>
@@ -164,7 +172,10 @@ export function installGoogleAuth({
     if (!from && typeof req.headers.referer === "string") {
       try {
         const ref = new URL(req.headers.referer);
-        if (ref.origin === config.origin && ref.pathname.startsWith("/talent"))
+        if (
+          ref.origin === env.TALENT_URL ||
+          (ref.origin === config.origin && ref.pathname.startsWith("/talent"))
+        )
           from = "talent";
       } catch {}
     }
@@ -221,7 +232,7 @@ export function installGoogleAuth({
 
     if (!config.configured) {
       logFailure("not_configured");
-      return res.redirect(redirectError("/", "config"));
+      return res.redirect(site(redirectError("/", "config")));
     }
 
     const rawState = typeof req.query.state === "string" ? req.query.state : "";
@@ -232,7 +243,7 @@ export function installGoogleAuth({
       !safeEqual(rawState, cookieState)
     ) {
       logFailure("state_mismatch");
-      return res.redirect(redirectError("/", "login"));
+      return res.redirect(site(redirectError("/", "login")));
     }
 
     let pending;
@@ -240,11 +251,11 @@ export function installGoogleAuth({
       pending = consumeState(rawState);
     } catch {
       logFailure("state_store_error");
-      return res.redirect(redirectError("/", "login"));
+      return res.redirect(site(redirectError("/", "login")));
     }
     if (!pending) {
       logFailure("state_expired_or_reused");
-      return res.redirect(redirectError("/", "login"));
+      return res.redirect(site(redirectError("/", "login")));
     }
 
     const returnTo = normalizeReturn(
@@ -257,16 +268,16 @@ export function installGoogleAuth({
         .slice(0, 40);
       if (sanitized === "access_denied") {
         logFailure("access_denied");
-        return res.redirect(redirectError(returnTo, "canceled"));
+        return res.redirect(site(redirectError(returnTo, "canceled")));
       }
       logFailure("provider_" + (sanitized || "error"));
-      return res.redirect(redirectError(returnTo, "login"));
+      return res.redirect(site(redirectError(returnTo, "login")));
     }
 
     const code = typeof req.query.code === "string" ? req.query.code : "";
     if (!code || code.length > 2048) {
       logFailure("invalid_code");
-      return res.redirect(redirectError(returnTo, "login"));
+      return res.redirect(site(redirectError(returnTo, "login")));
     }
 
     try {
@@ -277,7 +288,7 @@ export function installGoogleAuth({
       });
       if (typeof tokens?.id_token !== "string" || !tokens.id_token) {
         logFailure("missing_id_token");
-        return res.redirect(redirectError(returnTo, "login"));
+        return res.redirect(site(redirectError(returnTo, "login")));
       }
 
       const ticket = await client.verifyIdToken({
@@ -287,20 +298,20 @@ export function installGoogleAuth({
       const profile = ticket?.getPayload?.();
       if (!profile || typeof profile !== "object") {
         logFailure("empty_payload");
-        return res.redirect(redirectError(returnTo, "login"));
+        return res.redirect(site(redirectError(returnTo, "login")));
       }
 
       if (!VALID_ISSUERS.has(profile.iss)) {
         logFailure("invalid_issuer");
-        return res.redirect(redirectError(returnTo, "login"));
+        return res.redirect(site(redirectError(returnTo, "login")));
       }
       if (profile.aud !== config.clientId) {
         logFailure("invalid_audience");
-        return res.redirect(redirectError(returnTo, "login"));
+        return res.redirect(site(redirectError(returnTo, "login")));
       }
       if (!safeEqual(String(profile.nonce || ""), pending.nonce)) {
         logFailure("nonce_mismatch");
-        return res.redirect(redirectError(returnTo, "login"));
+        return res.redirect(site(redirectError(returnTo, "login")));
       }
       if (
         typeof profile.sub !== "string" ||
@@ -308,7 +319,7 @@ export function installGoogleAuth({
         profile.sub.length > 255
       ) {
         logFailure("invalid_subject");
-        return res.redirect(redirectError(returnTo, "login"));
+        return res.redirect(site(redirectError(returnTo, "login")));
       }
 
       const email =
@@ -317,16 +328,16 @@ export function installGoogleAuth({
           : "";
       if (!address(email)) {
         logFailure("invalid_email");
-        return res.redirect(redirectError(returnTo, "login"));
+        return res.redirect(site(redirectError(returnTo, "login")));
       }
       if (profile.email_verified !== true) {
         logFailure("unverified_email");
-        return res.redirect(redirectError(returnTo, "unverified"));
+        return res.redirect(site(redirectError(returnTo, "unverified")));
       }
 
       const displayName = sanitizeName(profile.name, email);
       login(req, res, "g" + hash(profile.sub), displayName, email);
-      return res.redirect(redirectSigned(returnTo));
+      return res.redirect(site(redirectSigned(returnTo)));
     } catch (err) {
       const codeName =
         err?.response?.data?.error || err?.code || err?.name || "exchange";
@@ -335,7 +346,7 @@ export function installGoogleAuth({
           .replace(/[^a-z0-9_.-]/gi, "")
           .slice(0, 60) || "exchange",
       );
-      return res.redirect(redirectError(returnTo, "login"));
+      return res.redirect(site(redirectError(returnTo, "login")));
     }
   });
 
@@ -366,7 +377,13 @@ if (
   console.log("  Authorized JavaScript origins:");
   console.log("    " + cfg.origin);
   if (env.DOMAIN && new URL(cfg.origin).hostname !== env.DOMAIN) {
-    const prod = googleAuthConfig(env, "https://" + env.DOMAIN);
+    const prod = googleAuthConfig(
+      {
+        ...env,
+        TALENT_URL: env.TALENT_DOMAIN && "https://" + env.TALENT_DOMAIN,
+      },
+      "https://" + env.DOMAIN,
+    );
     console.log("    " + prod.origin + "  (production)");
     console.log("  Authorized redirect URIs (Sign-In - required):");
     console.log("    " + cfg.redirectUri + "  (current BASE_URL)");

@@ -10,7 +10,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { api, PlatformCredit, TalentBrand } from "../web-common.jsx";
+import { api, PlatformCredit, site, TalentBrand } from "../web-common.jsx";
 import { interviewers } from "../foloup/plan.js";
 import { meetingSession } from "./meeting-session.js";
 import "./studio.css";
@@ -225,7 +225,7 @@ function Form({ data }) {
               answers and AI evidence checks until {expires}. You can leave
               before submitting.{" "}
               <a
-                href="/#privacy"
+                href={site.jobs + "#privacy"}
                 target="_blank"
                 rel="noopener"
                 className="accent"

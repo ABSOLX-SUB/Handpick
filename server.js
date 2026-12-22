@@ -33,7 +33,7 @@ import cookies from "cookie-parser";
 import { rateLimit as limiter } from "express-rate-limit";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, createHash } from "node:crypto";
-import { mkdirSync, existsSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync } from "node:fs";
 import Stripe from "stripe";
 import { chromium } from "playwright";
 import { listings, people } from "./seed.js";
@@ -61,7 +61,10 @@ const env = process.env,
   base = (env.BASE_URL || "http://localhost:" + port).replace(/\/+$/, "");
 const demo = env.DEMO !== "false",
   localLoopback = ["localhost", "127.0.0.1"].includes(new URL(base).hostname),
-  google = googleAuthConfig(env, base).configured;
+  google = googleAuthConfig(env, base).configured,
+  // Optional separate address for Handpick Talent. Otherwise it is at /talent/.
+  talent = env.TALENT_URL || "",
+  tools = talent || base;
 const stripe =
   !demo && env.STRIPE_SECRET_KEY ? new Stripe(env.STRIPE_SECRET_KEY) : null;
 if (demo && !["localhost", "127.0.0.1"].includes(new URL(base).hostname))
@@ -248,7 +251,12 @@ const options = {
   sameSite: "lax",
   secure: base.startsWith("https:"),
   path: "/",
+  // One sign-in for both sites. Talent is a subdomain of the job site.
+  ...(talent && { domain: new URL(base).hostname }),
 };
+// Drops a cookie from before the sites had separate addresses.
+const clearOldSession = (res) =>
+  talent && res.clearCookie("hp", { ...options, domain: undefined });
 function login(req, res, id, name, email) {
   const previous = req?.cookies?.hp;
   if (typeof previous === "string" && previous)
@@ -263,6 +271,7 @@ function login(req, res, id, name, email) {
     life = 30 * 86400000;
   run("DELETE FROM sessions WHERE expires<?", Date.now());
   run("INSERT INTO sessions VALUES(?,?,?)", hash(sid), id, Date.now() + life);
+  clearOldSession(res);
   res.cookie("hp", sid, { ...options, maxAge: life });
 }
 app.use(
@@ -274,7 +283,8 @@ app.use(
         "script-src": ["'self'"],
       },
     },
-    strictTransportSecurity: options.secure ? undefined : false,
+    // Other services on this domain set their own HTTPS policy.
+    strictTransportSecurity: options.secure && { includeSubDomains: false },
   }),
   cookies(),
 );
@@ -293,6 +303,7 @@ app.use(
           (!req.headers.origin ||
             [
               base,
+              tools,
               ...(demo || localLoopback
                 ? ["http://127.0.0.1:" + port, "http://localhost:" + port]
                 : []),
@@ -363,6 +374,7 @@ app.post("/api/demo", (req, res) => {
 });
 app.post("/api/logout", (req, res) => {
   run("DELETE FROM sessions WHERE hash=?", hash(req.cookies.hp || ""));
+  clearOldSession(res);
   res.clearCookie("hp", options);
   res.json({});
 });
@@ -912,6 +924,7 @@ app.post("/api/delete", auth, async (req, res) => {
   run("DELETE FROM users WHERE id=?", req.user.id);
   // Demo accounts are shared samples, so deleting one resets it.
   if (demo) run("DELETE FROM trials WHERE id=?", req.user.id);
+  clearOldSession(res);
   res.clearCookie("hp", options);
   res.json({});
 });
@@ -1261,13 +1274,13 @@ const services = {
   rateLimit,
   demo,
 };
-installMail({ ...services, base, env });
+installMail({ ...services, base: tools, env });
 installMatching({ ...services, env });
 installInterviews(services);
 const { inviteAccess, studioAccess } = installStudio({...services,env,isPro});
-installSchedule({ ...services, studioAccess, base, env });
+installSchedule({ ...services, studioAccess, base: tools, env });
 installSpeech({...services,inviteAccess});
-installCV({ ...services, base, env });
+installCV({ ...services, base: tools, env });
 installReviews(services);
 app.use("/api", (req, res) =>
   res.status(404).json({ error: "Page not found." }),
@@ -1282,6 +1295,34 @@ const files = {
         : "no-cache",
     ),
 };
+if (talent) {
+  const hiringHost = new URL(talent).hostname;
+  // Each page has one address. Browsers keep the #part of a link on redirects.
+  app.get(
+    ["/", "/index.html", "/talent", "/talent/index.html"],
+    (req, res) => {
+      const here = req.hostname === hiringHost,
+        hiring = here || req.path.startsWith("/talent");
+      if (here !== hiring || req.path !== "/")
+        return res.redirect(
+          (hiring ? talent : base) + "/" + new URL(req.originalUrl, base).search,
+        );
+      const html = readFileSync(
+        (hiring ? "handpick-talent/" : "") + "dist/index.html",
+        "utf8",
+      );
+      res
+        .set("Cache-Control", "no-cache")
+        .type("html")
+        .send(
+          html.replace(
+            "<html",
+            '<html data-jobs="' + base + '/" data-talent="' + talent + '/"',
+          ),
+        );
+    },
+  );
+}
 app.use("/talent", express.static("handpick-talent/dist", files));
 app.use(express.static("dist", files));
 app.use((req, res) =>

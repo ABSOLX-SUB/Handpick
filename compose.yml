@@ -6,6 +6,8 @@ services:
     environment:
       DEMO: "false"
       BASE_URL: https://${DOMAIN:?Set DOMAIN in .env}
+      # Optional second address for Handpick Talent. Needs your own proxy, see compose.nginx.yml.
+      TALENT_URL: "${TALENT_DOMAIN:+https://${TALENT_DOMAIN}}"
       HOST: 0.0.0.0
       PORT: "4080"
       TRUST_PROXY: "1"

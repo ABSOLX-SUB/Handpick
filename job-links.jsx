@@ -8,6 +8,7 @@ import {
   Share2,
 } from "lucide-react";
 import { roles } from "./company-sample.js";
+import { site } from "./web-common.jsx";
 import { currencies } from "./talent.js";
 
 // Session-only demo jobs have no public database row. Only their public text is
@@ -26,7 +27,7 @@ const previewFields = [
   "radius",
 ];
 export function jobURL(job) {
-  const url = new URL("/", window.location.origin);
+  const url = new URL(site.jobs, window.location.origin);
   const sample = !job.shareKey && roles.find((r) => r.id === job.id);
   const params = new URLSearchParams({
     ref: job.shareKey || (sample ? "sample-" + sample.id : "preview"),
@@ -255,7 +256,7 @@ export function SharedOpening({ c, query, api, Detail }) {
           )}
           <Detail c={c} j={job} />
           {!!job.mine && (
-            <a href="/talent/#company?tab=jobs" className="btn">
+            <a href={site.talent + "#company?tab=jobs"} className="btn">
               Manage job posts <ArrowUpRight />
             </a>
           )}

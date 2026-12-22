@@ -19,7 +19,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { api } from "../web-common.jsx";
+import { api, site } from "../web-common.jsx";
 import { interviewers, questionsFrom, maxQuestions } from "../foloup/plan.js";
 import "./studio.css";
 
@@ -483,7 +483,8 @@ function Details({ data, go, back, run, busy }) {
   const row = responses.find((r) => r.id === selected);
   const [copy, setCopy] = useState("");
   const [remove, ask] = useState(false);
-  const url = location.origin + "/talent/#interview?key=" + item.id;
+  const url =
+    new URL(site.talent, location.origin) + "#interview?key=" + item.id;
   const exported = JSON.stringify(
     {
       name: item.name,
@@ -719,7 +720,10 @@ export default function Studio({ c, jobs, live }) {
                   Create interview
                 </button>
               ) : (
-                <a className="btn primary" href={c.u ? "/#talent" : "#signin"}>
+                <a
+                  className="btn primary"
+                  href={c.u ? site.jobs + "#talent" : "#signin"}
+                >
                   Start hiring <ArrowRight />
                 </a>
               )}

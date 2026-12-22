@@ -52,6 +52,21 @@ export function configProblems(env) {
         env.BASE_URL +
         "). Use https:// before exposing this server publicly.",
     );
+  if (env.TALENT_URL) {
+    let hiring;
+    try {
+      hiring = new URL(env.TALENT_URL);
+    } catch {}
+    // One sign-in covers both sites only when Talent is a subdomain.
+    if (
+      hiring?.protocol !== "https:" ||
+      hiring.origin !== env.TALENT_URL ||
+      !hiring.hostname.endsWith("." + url?.hostname)
+    )
+      errors.push(
+        "TALENT_URL must be an https origin on a subdomain of BASE_URL, for example https://talent.example.com.",
+      );
+  }
   if (
     !clientId ||
     !clientSecret ||

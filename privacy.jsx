@@ -41,7 +41,8 @@ export function Policy({ info, cookies = false }) {
           </p>
           <Part title="Sign-in and security" expanded>
             <p>
-              <strong>hp</strong> keeps you signed in for up to 30 days. Signing
+              <strong>hp</strong> keeps you signed in to Handpick and Handpick
+              Talent for up to 30 days. Signing
               out clears it and ends that session. Expired sign-in records are
               removed on subsequent sign-ins.
             </p>

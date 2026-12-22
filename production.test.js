@@ -452,6 +452,99 @@ test("The live site runs the real hiring flow with nothing simulated", async (t)
   assert.deepEqual(errors, []);
 });
 
+test("Each site has its own address with one sign-in", async (t) => {
+  // Chrome sends every *.localhost name to this computer.
+  const jobs = "http://handpick.localhost:4207",
+    talent = "http://talent.handpick.localhost:4207";
+  await start(t, {
+    BASE_URL: jobs,
+    TALENT_URL: talent,
+    TRUST_PROXY: "",
+    STRIPE_SECRET_KEY: "",
+    STRIPE_WEBHOOK_SECRET: "",
+    FAKE_GOOGLE: "boss",
+  });
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).first().click();
+
+  await page.goto(jobs + "/");
+  assert.match(await page.title(), /Find a job/);
+  // Old and mixed-up addresses reach the right site and keep the page.
+  await page.goto(jobs + "/talent/#signin");
+  await page.waitForURL(talent + "/#signin");
+  await page.goto("about:blank");
+  await page.goto(talent + "/talent/?a=1#signin");
+  await page.getByText("Company sign-in").waitFor();
+  assert.equal(new URL(page.url()).origin, talent);
+  await page.goto("about:blank");
+  await page.goto(talent + "/#job?ref=" + "0".repeat(24));
+  await page.waitForURL(jobs + "/#job?ref=" + "0".repeat(24));
+
+  // A sign-in on Talent also covers the job site, where the plan is chosen.
+  // The older cookie for one address only must not win over the new one.
+  await context.addCookies([{ name: "hp", value: "old", url: talent }]);
+  await page.goto(talent + "/#signin");
+  await page.getByText("Continue with Google").click();
+  await page.waitForURL(jobs + "/#**");
+  const session = (await context.cookies(jobs, talent)).filter(
+    (c) => c.name === "hp",
+  );
+  assert.equal(session.length, 1);
+  assert.equal(session[0].domain, ".handpick.localhost");
+  for (const [name, value] of Object.entries(company))
+    await page.locator("[name=" + name + "]").fill(value);
+  await click("Save profile");
+  await click("Start free trial");
+  await click("Start free trial, no card");
+  await page.waitForURL(talent + "/#company");
+  await page.getByText("Free trial: 14 days left.").waitFor();
+  const links = await page
+    .locator("a[href*='#account'], a[href*='#pricing'], a[href*='#privacy']")
+    .evaluateAll((all) => all.map((a) => a.href));
+  assert.ok(links.length >= 3 && links.every((a) => a.startsWith(jobs + "/#")));
+
+  // Writes work from both sites and from nowhere else.
+  const write = () =>
+    page.evaluate(() =>
+      fetch("/api/demo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      }).then((r) => r.json()),
+    );
+  assert.match((await write()).error, /Demo disabled/);
+  await page.goto(jobs + "/#account");
+  await page.getByText(/Free trial until/).waitFor();
+  assert.match((await write()).error, /Demo disabled/);
+  const foreign = await fetch(base + "/api/logout", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      origin: "http://evil.handpick.localhost:4207",
+    },
+    body: "{}",
+  });
+  assert.equal(foreign.status, 403);
+
+  // Signing out on one site signs out of both.
+  await click("Log out");
+  await page.getByText("Sign up", { exact: true }).first().waitFor();
+  await page.goto(talent + "/#company");
+  await page.getByText("Company sign-in").waitFor();
+  // Signing in from the job site returns there.
+  await page.goto(jobs + "/api/google");
+  await page.waitForURL(jobs + "/**");
+  await page.getByText("Handpick Talent").first().waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test("Unsafe production settings stop the server", () => {
   const good = {
     DEMO: "false",
@@ -471,8 +564,23 @@ test("Unsafe production settings stop the server", () => {
     { MAIL_ENCRYPTION_KEY: "short" },
     { TRUST_PROXY: "true" },
     { TRIAL_DAYS: "30" },
+    { TALENT_URL: "http://talent.handpick.example" },
+    { TALENT_URL: "https://talent.handpick.example/" },
+    { TALENT_URL: "https://handpick.example" },
+    { TALENT_URL: "https://talent.other.example" },
   ])
     assert.equal(configProblems({ ...good, ...change }).errors.length, 1);
+});
+
+test("Talent may use a subdomain of the job site", () => {
+  const { errors } = configProblems({
+    DEMO: "false",
+    BASE_URL: "https://handpick.example",
+    TALENT_URL: "https://talent.handpick.example",
+    GOOGLE_CLIENT_ID: "x",
+    GOOGLE_CLIENT_SECRET: "x",
+  });
+  assert.deepEqual(errors, []);
 });
 
 test("The trial is 7 or 14 days", () => {
@@ -514,7 +622,9 @@ test("Daily backup scheduler runs once per day and skips when a fresh snapshot e
   try {
     mkdirSync(join(dir, "data"));
     const db = new DatabaseSync(join(dir, "data", "handpick.sqlite"));
-    db.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(v); INSERT INTO t VALUES(42)");
+    db.exec(
+      "PRAGMA journal_mode=WAL; CREATE TABLE t(v); INSERT INTO t VALUES(42)",
+    );
     process.chdir(dir);
     const env = { DEMO: "false", BACKUP_DIR: "" };
     const first = await maybeDailyBackup(env);

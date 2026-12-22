@@ -132,7 +132,9 @@ compose.yml runs one app container and Caddy, which obtains HTTPS certificates. 
 4. Back up daily, for example from cron: `docker compose exec -T app npm run backup`. It saves a checked copy in data/backups and keeps the latest 14. Copy those files to another machine and encrypt them, since they contain CVs. To restore, stop the app, replace data/handpick.sqlite with a backup, delete handpick.sqlite-wal and handpick.sqlite-shm, and start again.
 5. To update, back up, pull the new code and run step 3 again. The server finishes active requests before stopping.
 
-If the server already runs nginx for other sites, follow the notes in compose.nginx.yml. The app then listens only on 127.0.0.1:4180, Caddy never starts, and ops/nginx-talent.conf is the nginx site.
+If the server already runs nginx for other sites, follow the notes in compose.nginx.yml. The app then listens only on 127.0.0.1:4180, Caddy never starts, and ops/nginx-handpick.conf is the nginx site.
+
+To give each site its own address, set DOMAIN=youhandpick.com (job seekers) and TALENT_DOMAIN=talent.youhandpick.com (recruiters). TALENT_DOMAIN must be a subdomain of DOMAIN, because one sign-in cookie covers both. Both sites still run in one container with one database. Google sign-in then returns to `https://TALENT_DOMAIN/api/callback`, and so do the Gmail, calendar and Drive connections. Payment events go to DOMAIN. Without TALENT_DOMAIN, Handpick Talent stays at /talent/.
 
 Run a single app container. SQLite, rate limits, imports and AI allowances live in that process. The GitHub workflow in .github/workflows/ci.yml builds and tests every pull request.
 

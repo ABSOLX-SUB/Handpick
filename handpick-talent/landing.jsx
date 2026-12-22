@@ -14,7 +14,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { PlatformCredit, TalentBrand } from "../web-common.jsx";
+import { PlatformCredit, site, TalentBrand } from "../web-common.jsx";
 import { candidates, roles } from "../company-sample.js";
 import { WhyHandpick, HiringGuide } from "./story.jsx";
 import { InterviewSection } from "./interviews.jsx";
@@ -224,7 +224,7 @@ export default function Landing({ user, demo, trial, trialLength }) {
   }
   const [menu, toggle] = useState(false);
   const tool = tools[feature];
-  const start = user?.pro ? "#post" : user ? "/#talent" : "#signin";
+  const start = user?.pro ? "#post" : user ? site.jobs + "#talent" : "#signin";
   const needsPlan = !demo && !user?.pro;
   const offer = trial > 0 && !user?.pro;
   const action = user?.pro
@@ -571,10 +571,10 @@ export default function Landing({ user, demo, trial, trialLength }) {
             <PlatformCredit />
           </span>
 
-          <a href="/#privacy">Privacy policy</a>
-          <a href="/#cookies">Cookies</a>
-          <a href="/#terms">Terms</a>
-          <a href="/#refunds">Refunds</a>
+          <a href={site.jobs + "#privacy"}>Privacy policy</a>
+          <a href={site.jobs + "#cookies"}>Cookies</a>
+          <a href={site.jobs + "#terms"}>Terms</a>
+          <a href={site.jobs + "#refunds"}>Refunds</a>
           {demo && <small>Local demo</small>}
         </div>
       </footer>

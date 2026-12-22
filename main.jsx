@@ -66,6 +66,7 @@ import {
   PlatformCredit,
   TalentBrand,
   shortDate,
+  site,
   useAccount,
 } from "./web-common.jsx";
 import { ScrollTop, reveal, pressCard, scrollBehavior } from "./motion.jsx";
@@ -106,7 +107,7 @@ function TalentRedirect({ page, query }) {
           : query
             ? "#company?" + query
             : "#company";
-    location.replace("/talent/" + route);
+    location.replace(site.talent + route);
   }, [page, query]);
   return <p role="status">Opening Handpick Talent…</p>;
 }
@@ -134,7 +135,7 @@ function App() {
   }
   async function resumeAction(to, intent, user) {
     if (to === "talent") {
-      if (user.pro) return location.replace("/talent/#company");
+      if (user.pro) return location.replace(site.talent + "#company");
       return go("talent");
     }
     if (to.startsWith("companies")) return go(to);
@@ -199,7 +200,9 @@ function App() {
   function beginTrial() {
     run(async () => {
       await api("trial", {});
-      location.replace(page === "post" ? "/talent/#post" : "/talent/#company");
+      location.replace(
+        page === "post" ? site.talent + "#post" : site.talent + "#company",
+      );
     });
   }
   function beginPayment() {
@@ -232,7 +235,9 @@ function App() {
       location.assign("/api/download/" + result.download + "?format=" + format);
     } else {
       location.replace(
-        stored("afterPay") === "post" ? "/talent/#post" : "/talent/#company",
+        stored("afterPay") === "post"
+          ? site.talent + "#post"
+          : site.talent + "#company",
       );
     }
     sessionStorage.removeItem("afterPay");
@@ -355,7 +360,7 @@ function App() {
             : "Sign in to manage your profile, applications and downloads."}
         </p>
         {companyPage ? (
-          <a className="btn" href="/talent/#signin">
+          <a className="btn" href={site.talent + "#signin"}>
             Sign in <ArrowRight />
           </a>
         ) : (
@@ -405,7 +410,7 @@ function App() {
       <header className="shell top">
         <Brand talent={hiring(page)} />
         {companyPage ? (
-          <a className="btn outline" href="/talent/">
+          <a className="btn outline" href={site.talent}>
             Talent home <ArrowUpRight />
           </a>
         ) : (
@@ -468,11 +473,11 @@ function App() {
                   Finish setup <ArrowUpRight />
                 </button>
               ) : u.pro ? (
-                <a className="btn" href="/talent/#company">
+                <a className="btn" href={site.talent + "#company"}>
                   Dashboard <ArrowUpRight />
                 </a>
               ) : (
-                <a className="btn" href="/talent/">
+                <a className="btn" href={site.talent}>
                   For employers <ArrowUpRight />
                 </a>
               )}
@@ -504,7 +509,7 @@ function App() {
               <PlatformCredit />
             </span>
             {!companyPage && (
-              <a href="/talent/">
+              <a href={site.talent}>
                 Handpick Talent <ArrowUpRight size={14} />
               </a>
             )}
@@ -1645,7 +1650,7 @@ function Recruiter({ c }) {
             await c.refresh();
             if (c.route === "recruiter?from=plan") return c.go("talent");
             if (c.route === "recruiter?from=talent")
-              return location.assign("/talent/#company");
+              return location.assign(site.talent + "#company");
             c.go("account");
             c.say("Profile saved.");
           });
@@ -2090,7 +2095,10 @@ function Account({ c }) {
         <a className="btn outline" href="#recruiter">
           {u.recruiter ? "Edit hiring profile" : "Create hiring profile"}
         </a>
-        <a className="btn" href={u.recruiter ? "/talent/#company" : "/talent/"}>
+        <a
+          className="btn"
+          href={u.recruiter ? site.talent + "#company" : site.talent}
+        >
           Handpick Talent <ArrowUpRight />
         </a>
         <a className="btn outline" href="#builder">

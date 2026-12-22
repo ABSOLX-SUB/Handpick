@@ -5,11 +5,15 @@ import Landing from "./landing.jsx";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource/instrument-serif/latin-400-italic.css";
 import "../style.css";
-import { api, Modal, TalentBrand, useAccount } from "../web-common.jsx";
+import { api, Modal, site, TalentBrand, useAccount } from "../web-common.jsx";
 import { ArrowRight } from "lucide-react";
 import { ScrollTop } from "../motion.jsx";
 import Company from "./company.jsx";
 import "./talent.css";
+
+// Job and unsubscribe links shared before the sites had separate addresses.
+if (/^https?:/.test(site.jobs) && /^#(job|unsubscribe)\?/.test(location.hash))
+  location.replace(site.jobs + location.hash);
 
 const currentRoute = () => location.hash.slice(1) || "home";
 
@@ -25,7 +29,7 @@ function CompanySignIn({ c, close }) {
       </p>
       {u && (
         <a
-          href={u.pro ? "#company" : "/#talent"}
+          href={u.pro ? "#company" : site.jobs + "#talent"}
           className="btn fullbtn ht-continue"
         >
           <span>Continue as {u.name}</span> <ArrowRight />
@@ -53,7 +57,7 @@ function CompanySignIn({ c, close }) {
               run(async () => {
                 await api("demo", { recruiter: true });
                 const { user } = await c.refresh();
-                location.assign(user.pro ? "#company" : "/#talent");
+                location.assign(user.pro ? "#company" : site.jobs + "#talent");
               })
             }
           >
@@ -67,8 +71,8 @@ function CompanySignIn({ c, close }) {
       )}
       {notice && <p role="alert">{notice}</p>}
       <p className="fine">
-        Read our <a href="/#privacy">privacy policy</a> and{" "}
-        <a href="/#cookies">cookie notice</a>.
+        Read our <a href={site.jobs + "#privacy"}>privacy policy</a> and{" "}
+        <a href={site.jobs + "#cookies"}>cookie notice</a>.
       </p>
     </Modal>
   );
@@ -109,7 +113,7 @@ function TalentApp() {
           sessionStorage.removeItem("afterLogin");
           sessionStorage.removeItem("intent");
           if (current.user.pro) location.hash = "company";
-          else location.replace("/#talent");
+          else location.replace(site.jobs + "#talent");
         } else if (args.has("error")) {
           sessionStorage.removeItem("afterLogin");
           sessionStorage.removeItem("intent");
@@ -149,7 +153,13 @@ function TalentApp() {
         ? "Handpick Talent · Hire your next teammate"
         : (posting ? "Post a job" : "Company dashboard") + " · Handpick Talent";
     if (gated)
-      location.replace(posting ? "/#post" : user ? "/#talent" : "#signin");
+      location.replace(
+        posting
+          ? site.jobs + "#post"
+          : user
+            ? site.jobs + "#talent"
+            : "#signin",
+      );
   }, [landing, posting, gated, !user, invited]);
   if (invited)
     return (

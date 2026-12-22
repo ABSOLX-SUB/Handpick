@@ -34,6 +34,9 @@ const fakes = {
       }
       generateAuthUrl({ state, nonce, code_challenge }) {
         pending.set(state, { nonce, challenge: code_challenge });
+        // With a name to sign in as, Google approves at once and sends the browser back.
+        if (process.env.FAKE_GOOGLE)
+          return this.redirectUri + "?code=" + process.env.FAKE_GOOGLE + "&state=" + state;
         return "https://google.example/?state=" + state;
       }
       async getToken(input) {

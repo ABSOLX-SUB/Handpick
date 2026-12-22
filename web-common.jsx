@@ -13,13 +13,17 @@ export function PlatformCredit() {
   );
 }
 
+// The server names both addresses when each site has its own domain.
+const { jobs = "/", talent = "/talent/" } = document.documentElement.dataset;
+export const site = { jobs, talent };
+
 export const shortDate = (time) =>
   new Date(time).toLocaleDateString(undefined, {
     day: "numeric",
     month: "long",
   });
 
-export function TalentBrand({ href = "/talent/" }) {
+export function TalentBrand({ href = site.talent }) {
   return (
     <a className="talent-brand" href={href} aria-label="Handpick Talent">
       <img src="/handpick.svg" alt="Handpick" width="159" height="33" />
