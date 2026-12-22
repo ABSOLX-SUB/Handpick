@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { JobLink } from "../job-links.jsx";
 import { JobBadge } from "../job-badge.jsx";
+import { LinkedInIcon } from "./linkedin.jsx";
 
 function saveReport(rows) {
   const escape = (value) => {
@@ -252,6 +253,11 @@ export default function JobTable({
                     <td>
                       <div className="job-actions">
                         {!!job.active && <JobLink job={job} compact />}
+                        {!!job.active && (
+                          <button className="li-table" title="Share on LinkedIn" aria-label={"LinkedIn post for " + job.title} onClick={() => change("linkedin", job.id)}>
+                            <LinkedInIcon size={16} />
+                          </button>
+                        )}
                         {canCompare && (
                           <button
                             title="Review resumes"

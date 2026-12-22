@@ -21,6 +21,8 @@ import Workspace, { tabs } from "./workspace.jsx";
 import Interviews from "./meetings.jsx";
 import JobTable from "./job-table.jsx";
 import Post from "./post.jsx";
+import LinkedInPosts, { LinkedInIcon } from "./linkedin.jsx";
+import { linkedInDraft } from "../linkedin-text.js";
 import { SampleFace } from "./showcase.jsx";
 import { photoURL } from "../profile-details.js";
 import { LinkedInLink } from "../profile-details.jsx";
@@ -95,10 +97,10 @@ export default function Company({ c, api, Modal }) {
     ? directory
     : candidates.filter((p) => matchesSearch(p, parsed));
   const active = posted.filter((j) => j.active);
-  const justPublished =
-    live && params.get("published")
-      ? active.find((j) => j.shareKey === params.get("published"))
-      : null;
+  const published = params.get("published");
+  const justPublished = published && active.find(
+    (j) => (live ? j.shareKey : String(j.id)) === published,
+  );
   const saved = (p) => shortlist.some((x) => x.id === p.id);
   const invited = (p) => sent.find((x) => x.target === p.id);
   const close = () => {
@@ -119,6 +121,14 @@ export default function Company({ c, api, Modal }) {
     const next = { ...preview, ...values };
     update(next);
     sessionStorage.setItem("company-example", JSON.stringify(next));
+  };
+  const saveLinkedInDraft = async (job, body) => {
+    if (live) {
+      await api("jobs/" + job.id + "/linkedin-draft", { body });
+      await c.refresh();
+    } else {
+      patch({ posted: posted.map((j) => j.id === job.id ? { ...j, linkedinDraft: body } : j) });
+    }
   };
   useEffect(() => {
     if (!live || !["overview", "talent"].includes(tab)) return;
@@ -231,6 +241,11 @@ export default function Company({ c, api, Modal }) {
         createJob={() => (live ? c.go("post") : open({ post: true }))}
       >
         {tab === "post" && <Post c={c} />}
+        {tab === "linkedin" && (
+          <LinkedInPosts key={filter} c={c} jobs={active} selected={filter} demo={!live || c.info.demo}
+            onSave={saveLinkedInDraft}
+            connection={params.get("connection")} onCreate={() => live ? c.go("post") : open({post:true})} />
+        )}
         {tab === "overview" && (
           <>
             <div className="work-stats">
@@ -316,15 +331,27 @@ export default function Company({ c, api, Modal }) {
         {tab === "jobs" && (
           <>
             {justPublished && (
-              <div className="new-opening">
-                <div>
-                  <b>{justPublished.title} is live</b>
-                  <small>
-                    Send the link so candidates can view the job and apply.
-                  </small>
+              <>
+                <div className="new-opening">
+                  <div>
+                    <b>{justPublished.title} {live ? "is live" : "preview created"}</b>
+                    <small>
+                      {live ? "Share the job link or review the LinkedIn post below." : "This sample job and its LinkedIn post are private to this tab."}
+                    </small>
+                  </div>
+                  <JobLink job={justPublished} />
                 </div>
-                <JobLink job={justPublished} />
-              </div>
+                <LinkedInPosts
+                  key={published}
+                  c={c}
+                  jobs={active}
+                  selected={String(justPublished.id)}
+                  demo={!live || c.info.demo}
+                  fresh
+                  onSave={saveLinkedInDraft}
+                  onDone={() => change("jobs")}
+                />
+              </>
             )}
             {table}
             {live && (
@@ -414,6 +441,7 @@ export default function Company({ c, api, Modal }) {
                 update(initial);
                 sessionStorage.removeItem("company-example");
                 sessionStorage.removeItem("handpick-mail-preview");
+                sessionStorage.removeItem("hp-linkedin-preview");
                 resetMail((n) => n + 1);
                 change("overview");
               }}
@@ -547,6 +575,11 @@ export default function Company({ c, api, Modal }) {
                 <p className="pre">{job.description}</p>
                 <b>{job.skills}</b>
                 {!!job.active && <JobLink job={job} />}
+                {!!job.active && (
+                  <button className="li-job-action" onClick={() => change("linkedin",job.id)}>
+                    <LinkedInIcon size={17} /> Post or schedule on LinkedIn
+                  </button>
+                )}
                 {!!job.active && (live || c.info.demo) && (
                   <button
                     className="btn primary fullbtn"
@@ -569,7 +602,7 @@ export default function Company({ c, api, Modal }) {
                       c.show({
                         kind: "confirm",
                         title: "Close this job?",
-                        text: "It will no longer accept new applications.",
+                        text: "Applications will close and any scheduled LinkedIn post for this job will be cancelled.",
                         action: async () => {
                           if (live) {
                             await api("jobs/" + job.id + "/close", {});
@@ -594,23 +627,20 @@ export default function Company({ c, api, Modal }) {
                 onSubmit={(e) => {
                   e.preventDefault();
                   const b = Object.fromEntries(new FormData(e.currentTarget));
-                  patch({
-                    posted: [
-                      {
-                        ...b,
-                        id: Date.now(),
-                        active: 1,
-                        company: profile.company,
-                        type: "Full-time",
-                      },
-                      ...posted,
-                    ],
-                  });
-                  change("jobs");
+                  const job = {
+                    ...b,
+                    id: Date.now(),
+                    active: 1,
+                    company: profile.company,
+                    type: "Full-time",
+                  };
+                  patch({ posted: [{ ...job, linkedinDraft: linkedInDraft(job) }, ...posted] });
+                  close();
+                  c.go("company?tab=jobs&published=" + job.id);
                 }}
               >
                 <h2>Preview a job post</h2>
-                <p>This example will only appear in your dashboard preview.</p>
+                <p>Handpick will also create a LinkedIn draft. Both stay in this preview.</p>
                 <label>
                   Job title
                   <input required name="title" maxLength={100} />

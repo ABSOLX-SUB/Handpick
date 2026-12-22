@@ -11,6 +11,8 @@ import { installCV } from "./cv-agent.js";
 import { criteria, optional } from "./fit.js";
 import { parseSearch, matchesSearch, currencies } from "./talent.js";
 import { installMail } from "./mail.js";
+import { installLinkedIn } from "./linkedin.js";
+import { linkedInDraft } from "./linkedin-text.js";
 import { installMatching } from "./matching.js";
 import { installInterviews } from "./interview.js";
 import { installStudio } from "./foloup/studio.js";
@@ -85,6 +87,7 @@ CREATE TABLE IF NOT EXISTS recruiters(id TEXT PRIMARY KEY REFERENCES users ON DE
 CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE,pdf BLOB);
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid TEXT REFERENCES users ON DELETE CASCADE,expires INTEGER);
 CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,owner TEXT REFERENCES users ON DELETE CASCADE,title TEXT,company TEXT,location TEXT,mode TEXT,salary TEXT,description TEXT,skills TEXT,type TEXT,created INTEGER,active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS linkedin_drafts(job INTEGER PRIMARY KEY REFERENCES jobs ON DELETE CASCADE,body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS actions(uid TEXT REFERENCES users ON DELETE CASCADE,job INTEGER REFERENCES jobs ON DELETE CASCADE,kind TEXT,PRIMARY KEY(uid,job,kind));
 CREATE TABLE IF NOT EXISTS shortlist(sender TEXT REFERENCES users ON DELETE CASCADE,target TEXT REFERENCES users ON DELETE CASCADE,created INTEGER,PRIMARY KEY(sender,target));
 CREATE TABLE IF NOT EXISTS invites(sender TEXT REFERENCES users ON DELETE CASCADE,target TEXT REFERENCES users ON DELETE CASCADE,message TEXT,created INTEGER,PRIMARY KEY(sender,target));
@@ -389,7 +392,12 @@ app.get("/api/me", async (req, res) => {
       "SELECT j.*,a.kind FROM actions a JOIN jobs j ON j.id=a.job WHERE uid=? ORDER BY a.rowid DESC",
       id,
     ),
-    posted: all("SELECT * FROM jobs WHERE owner=? ORDER BY created DESC", id),
+    posted: all(
+      `SELECT j.*,d.body AS linkedinDraft FROM jobs j
+       LEFT JOIN linkedin_drafts d ON d.job=j.id
+       WHERE j.owner=? ORDER BY j.created DESC`,
+      id,
+    ),
     applicants: isPro(u)
       ? all(
           "SELECT " +
@@ -550,33 +558,47 @@ app.get("/api/job/:id", (req, res) =>
 app.post("/api/jobs", auth, pro, (req, res) => {
   const b = req.body;
   const prefs = criteria(b, check);
-  const id = insertJob(
-    req.user.id,
-    [
-      "title",
-      "company",
-      "location",
-      "mode",
-      "salary",
-      "description",
-      "skills",
-      "type",
-    ].map((k) =>
-      clean(b[k], k === "description" ? 5000 : k === "skills" ? 400 : 120),
-    ),
-  ).lastInsertRowid;
-  run(
-    "UPDATE jobs SET minYears=?,budget=?,currency=?,radius=? WHERE id=?",
-    prefs.minYears,
-    prefs.budget,
-    prefs.currency,
-    b.mode === "Remote" ? null : prefs.radius,
-    id,
+  const fields = [
+    "title", "company", "location", "mode", "salary", "description", "skills", "type",
+  ].map((k) =>
+    clean(b[k], k === "description" ? 5000 : k === "skills" ? 400 : 120),
   );
-  const code = countryOf(b.location);
-  if (code) run("UPDATE jobs SET country=? WHERE id=?", code, id);
-  const { shareKey } = one("SELECT shareKey FROM jobs WHERE id=?", id);
-  res.json({ id, shareKey });
+  // Commit the vacancy and its private draft together. Imported listings bypass this route.
+  db.exec("BEGIN IMMEDIATE");
+  let job;
+  try {
+    const id = insertJob(req.user.id, fields).lastInsertRowid;
+    run(
+      "UPDATE jobs SET minYears=?,budget=?,currency=?,radius=? WHERE id=?",
+      prefs.minYears,
+      prefs.budget,
+      prefs.currency,
+      b.mode === "Remote" ? null : prefs.radius,
+      id,
+    );
+    const code = countryOf(b.location);
+    if (code) run("UPDATE jobs SET country=? WHERE id=?", code, id);
+    job = one("SELECT * FROM jobs WHERE id=?", id);
+    run("INSERT INTO linkedin_drafts(job,body) VALUES(?,?)", id, linkedInDraft(job));
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  res.json({ id: job.id, shareKey: job.shareKey });
+});
+app.post("/api/jobs/:id/linkedin-draft", auth, pro, (req, res) => {
+  const body = clean(req.body.body, 3000);
+  const result = run(
+    `INSERT INTO linkedin_drafts(job,body)
+     SELECT id,? FROM jobs WHERE id=? AND owner=? AND active=1
+     ON CONFLICT(job) DO UPDATE SET body=excluded.body`,
+    body,
+    req.params.id,
+    req.user.id,
+  );
+  check(result.changes, "Choose an active job you own.", 404);
+  res.json({ ok: true });
 });
 app.post("/api/jobs/:id/close", auth, (req, res) => {
   run(
@@ -1136,6 +1158,7 @@ const services = {
   demo,
 };
 installMail({ ...services, base, env });
+const processLinkedIn = installLinkedIn({ ...services, base, env, isPro });
 installMatching(services);
 installInterviews(services);
 const { inviteAccess, studioAccess } = installStudio({...services,env,isPro});
@@ -1207,7 +1230,12 @@ if (manualSync || process.argv.includes("--scheduled-sync")) {
     alerts();
     setInterval(alerts, 5 * 60000).unref();
   }
-  app.listen(port, demo ? "127.0.0.1" : env.HOST || "127.0.0.1", () =>
-    console.log("Handpick running on " + base),
-  );
+  app.listen(port, demo ? "127.0.0.1" : env.HOST || "127.0.0.1", () => {
+    console.log("Handpick running on " + base);
+    if (processLinkedIn && env.NODE_ENV !== "test") {
+      const publishDue = () => processLinkedIn().catch(() => console.error("LinkedIn queue check failed"));
+      publishDue();
+      setInterval(publishDue, 15000).unref();
+    }
+  });
 }
