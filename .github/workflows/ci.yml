@@ -74,7 +74,7 @@ jobs:
       - name: Set up Python CV virtual environment
         run: |
           python -m venv .venv
-          .venv/bin/pip install --no-cache-dir -r requirements.txt
+          .venv/bin/pip install -r requirements.txt
 
       - name: Cache Playwright browsers
         id: pw-cache
