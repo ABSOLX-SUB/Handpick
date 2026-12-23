@@ -108,7 +108,7 @@ export function normalize(post, board, code) {
   ]
     .map(tidy)
     .filter((s) => s && !/^(other|not applicable|unknown)$/i.test(s));
-  const city = tidy(l.city);
+  const city = tidy(l.city).replace(/^,+|,+$/g, "").trim();
   const country = marketName(code),
     region = ["us", "ca"].includes(code) ? tidy(l.region) : "";
   const location =

@@ -19,7 +19,12 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { PlatformCredit, TalentBrand } from "../web-common.jsx";
+import {
+  PlatformCredit,
+  shortDate,
+  site,
+  TalentBrand,
+} from "../web-common.jsx";
 import { MailSettings } from "./outreach.jsx";
 import { photoURL } from "../profile-details.js";
 import { LinkedInIcon } from "./linkedin.jsx";
@@ -47,6 +52,8 @@ export default function Workspace({
   const [compact, setCompact] = useState(false);
   const drawer = useRef(null);
   const live = !!c.u?.pro;
+  const trialEnds = live && c.u.trialEnds;
+  const daysLeft = Math.ceil((trialEnds - Date.now()) / 86400000);
   const title = tab === "post" ? "Post a job" : tabs[tab][0];
   const name = profile.company;
   useEffect(() => {
@@ -58,7 +65,7 @@ export default function Workspace({
       <>
         <div className="work-brand">
           {iconsOnly ? (
-            <a href="/talent/" aria-label="Handpick Talent">
+            <a href={site.talent} aria-label="Handpick Talent">
               <img src="/mark.svg" width="30" alt="" />
             </a>
           ) : (
@@ -100,24 +107,24 @@ export default function Workspace({
             <div className="work-preview">
               <strong>Demo workspace</strong>
               <p>Try the tools with sample jobs and candidates.</p>
-              <a href={c.u ? "/#talent" : "#signin"}>
+              <a href={c.u ? site.jobs + "#talent" : "#signin"}>
                 {c.u?.recruiter ? "See plans" : "Start hiring"}{" "}
                 <ArrowUpRight size={15} />
               </a>
             </div>
           )}
           {live && (
-            <a href="/#recruiter?from=talent" title="Edit company">
+            <a href={site.jobs + "#recruiter?from=talent"} title="Edit company">
               <Building2 size={19} />
               {!iconsOnly && "Edit company"}
             </a>
           )}
-          <a href="/talent/" title="Talent home">
+          <a href={site.talent} title="Talent home">
             <House size={19} />
             {!iconsOnly && "Talent home"}
           </a>
           <a
-            href={c.u ? "/#account" : "#signin"}
+            href={c.u ? site.jobs + "#account" : "#signin"}
             title={c.u ? "My account" : "Sign in"}
           >
             <CircleUserRound size={19} />
@@ -172,7 +179,7 @@ export default function Workspace({
           {c.u && (
             <a
               className="avatar"
-              href="/#account"
+              href={site.jobs + "#account"}
               aria-label="Account settings"
             >
               {photoURL(c.u) ? (
@@ -184,10 +191,20 @@ export default function Workspace({
           )}
         </header>
         <main className="dash">
+          {!!trialEnds && (
+            <p className="trial-note" role="status">
+              <b>
+                Free trial:{" "}
+                {daysLeft > 1 ? daysLeft + " days left" : "last day"}.
+              </b>{" "}
+              It ends on {shortDate(trialEnds)} and nothing is charged.{" "}
+              <a href={site.jobs + "#pricing"}>See pricing</a>
+            </p>
+          )}
           <div className="work-title">
             <div>
               <div className="work-crumb">
-                <a href="/talent/" aria-label="Back to Talent home">
+                <a href={site.talent} aria-label="Back to Talent home">
                   Handpick Talent
                 </a>
                 <ChevronRight size={14} />
@@ -204,11 +221,13 @@ export default function Workspace({
           </div>
           {children}
           <div className="work-footer">
-            <a href="/talent/">
+            <a href={site.talent}>
               Handpick Talent home <ArrowUpRight size={13} />
             </a>
-            <a href="/#privacy">Privacy policy</a>
-            <a href="/#cookies">Cookies</a>
+            <a href={site.jobs + "#privacy"}>Privacy policy</a>
+            <a href={site.jobs + "#cookies"}>Cookies</a>
+            <a href={site.jobs + "#terms"}>Terms</a>
+            <a href={site.jobs + "#refunds"}>Refunds</a>
             {c.info.demo && <span>Local demo</span>}
             <PlatformCredit />
           </div>

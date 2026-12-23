@@ -9,6 +9,7 @@ import {
 } from "./profile-details.jsx";
 import { ResumePayment } from "./resume-payment.jsx";
 import { Policy } from "./privacy.jsx";
+import { Terms } from "./terms.jsx";
 import { OfferChoice, OfferPanel } from "./job-offers.jsx";
 import { JobLink, SharedOpening } from "./job-links.jsx";
 import React, {
@@ -64,6 +65,8 @@ import {
   Modal,
   PlatformCredit,
   TalentBrand,
+  shortDate,
+  site,
   useAccount,
 } from "./web-common.jsx";
 import { ScrollTop, reveal, pressCard, scrollBehavior } from "./motion.jsx";
@@ -104,7 +107,7 @@ function TalentRedirect({ page, query }) {
           : query
             ? "#company?" + query
             : "#company";
-    location.replace("/talent/" + route);
+    location.replace(site.talent + route);
   }, [page, query]);
   return <p role="status">Opening Handpick Talent…</p>;
 }
@@ -132,7 +135,7 @@ function App() {
   }
   async function resumeAction(to, intent, user) {
     if (to === "talent") {
-      if (user.pro) return location.replace("/talent/#company");
+      if (user.pro) return location.replace(site.talent + "#company");
       return go("talent");
     }
     if (to.startsWith("companies")) return go(to);
@@ -194,6 +197,14 @@ function App() {
     say("");
     show({ kind: "pay", plan, draft });
   }
+  function beginTrial() {
+    run(async () => {
+      await api("trial", {});
+      location.replace(
+        page === "post" ? site.talent + "#post" : site.talent + "#company",
+      );
+    });
+  }
   function beginPayment() {
     run(async () => {
       save("afterPay", page === "pricing" ? "talent" : route);
@@ -205,6 +216,7 @@ function App() {
           monthlyUSD:
             modal.plan === "pro" ? info.recruiterRate.monthlyUSD : undefined,
           draft: modal.draft ? resumeSnapshot(modal.draft) : undefined,
+          free: modal.plan === "pdf" && info.freeResumes,
         }),
       );
     });
@@ -224,7 +236,9 @@ function App() {
       location.assign("/api/download/" + result.download + "?format=" + format);
     } else {
       location.replace(
-        stored("afterPay") === "post" ? "/talent/#post" : "/talent/#company",
+        stored("afterPay") === "post"
+          ? site.talent + "#post"
+          : site.talent + "#company",
       );
     }
     sessionStorage.removeItem("afterPay");
@@ -244,6 +258,13 @@ function App() {
       const current = await refresh();
       if (args.has("checkout"))
         await finish(await api("confirm", { id: args.get("checkout") }));
+      if (args.has("onepay"))
+        await finish(
+          await api("confirm", {
+            provider: "onepay",
+            orderId: args.get("onepay"),
+          }),
+        );
       if (args.has("signed") && current.user) {
         await resumeAction(
           stored("afterLogin") || "account",
@@ -257,7 +278,20 @@ function App() {
         go(stored("afterPay") || "pricing");
         say("Checkout canceled.");
       }
-      if (args.has("error")) say("Sign-in canceled or unavailable. Try again.");
+      if (args.has("error")) {
+        sessionStorage.removeItem("intent");
+        sessionStorage.removeItem("afterLogin");
+        const code = args.get("error");
+        say(
+          code === "canceled"
+            ? "Google sign-in was canceled."
+            : code === "unverified"
+              ? "Please verify your Google account email address before signing in."
+              : code === "config"
+                ? "Google sign-in is not configured yet."
+                : "Sign-in canceled or unavailable. Try again.",
+        );
+      }
     });
     return () => window.removeEventListener("hashchange", change);
   }, []);
@@ -277,6 +311,8 @@ function App() {
         recruiter: "Recruiter profile",
         account: "Your account",
         privacy: "Privacy policy",
+        terms: "Terms and conditions",
+        refunds: "Refund policy",
         cookies: "Cookies",
       }[page] || "Careers") + " · Handpick";
   }, [page, u]);
@@ -325,7 +361,7 @@ function App() {
             : "Sign in to manage your profile, applications and downloads."}
         </p>
         {companyPage ? (
-          <a className="btn" href="/talent/#signin">
+          <a className="btn" href={site.talent + "#signin"}>
             Sign in <ArrowRight />
           </a>
         ) : (
@@ -366,6 +402,8 @@ function App() {
       companies: <Companies key={route} c={c} api={api} Modal={Modal} />,
       unsubscribe: <Unsubscribe key={query} query={query} api={api} c={c} />,
       privacy: <Policy info={info} />,
+      terms: <Terms info={info} />,
+      refunds: <Terms info={info} refunds />,
       cookies: <Policy info={info} cookies />,
     }[page] || <Home c={c} />;
   return (
@@ -373,7 +411,7 @@ function App() {
       <header className="shell top">
         <Brand talent={hiring(page)} />
         {companyPage ? (
-          <a className="btn outline" href="/talent/">
+          <a className="btn outline" href={site.talent}>
             Talent home <ArrowUpRight />
           </a>
         ) : (
@@ -399,7 +437,12 @@ function App() {
             </nav>
             <div className="actions">
               {u ? (
-                <a className="avatar" title="My account" href="#account">
+                <a
+                  className="avatar"
+                  title="My account"
+                  aria-label="My account"
+                  href="#account"
+                >
                   {photoURL(u) ? (
                     <img
                       className="hp-nav-photo"
@@ -416,16 +459,29 @@ function App() {
                   Log in
                 </button>
               )}
-              <button
-                className="btn"
-                onClick={() => {
-                  if (!u) return login("setup");
-                  sessionStorage.removeItem("nextStep");
-                  go("setup");
-                }}
-              >
-                Sign up <ArrowUpRight />
-              </button>
+              {!u ? (
+                <button className="btn" onClick={() => login("setup")}>
+                  Sign up <ArrowUpRight />
+                </button>
+              ) : !complete(u) ? (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    sessionStorage.removeItem("nextStep");
+                    go("setup");
+                  }}
+                >
+                  Finish setup <ArrowUpRight />
+                </button>
+              ) : u.pro ? (
+                <a className="btn" href={site.talent + "#company"}>
+                  Dashboard <ArrowUpRight />
+                </a>
+              ) : (
+                <a className="btn" href={site.talent}>
+                  For employers <ArrowUpRight />
+                </a>
+              )}
               <button
                 className="icon mobile"
                 aria-label="Menu"
@@ -454,12 +510,14 @@ function App() {
               <PlatformCredit />
             </span>
             {!companyPage && (
-              <a href="/talent/">
+              <a href={site.talent}>
                 Handpick Talent <ArrowUpRight size={14} />
               </a>
             )}
             <a href="#privacy">Privacy policy</a>
             <a href="#cookies">Cookies</a>
+            <a href="#terms">Terms</a>
+            <a href="#refunds">Refunds</a>
             {!companyPage && complete(u) && <a href="#pricing">Pricing</a>}
             {info.demo && <small>Local demo</small>}
           </div>
@@ -544,52 +602,88 @@ function App() {
                 run(async () => {
                   await api("profile", { ...fields, visible: false });
                   await refresh();
-                  say("Private profile saved. Confirm payment to download.");
+                  say(
+                    info.freeResumes
+                      ? "Private profile saved. Your resume is ready to download."
+                      : "Private profile saved. Confirm payment to download.",
+                  );
                 })
               }
             />
           )}
-          {complete(u) && modal.kind === "pay" && modal.plan === "pro" && (
+          {modal.kind === "pay" &&
+            modal.plan === "pro" &&
+            info.trialDays > 0 && (
+              <>
+                <h2>Try it free for {info.trialDays} days</h2>
+                <p className="trial-note">
+                  <b>No card details needed.</b> We won’t ask for a card or any
+                  other payment details.
+                </p>
+                {[
+                  "Full recruiter access until " +
+                    shortDate(Date.now() + info.trialDays * 86400000),
+                  "Ends by itself, nothing to cancel",
+                  "You are never charged automatically",
+                ].map((v) => (
+                  <div className="row benefit" key={v}>
+                    <Check size={18} />
+                    {v}
+                  </div>
+                ))}
+                <p className="fine">
+                  One trial per account. Paid plans cost{" "}
+                  {"$" + info.recruiterRate.monthlyUSD} a month for companies in
+                  your location. Subscribing later is your choice.
+                </p>
+                <button
+                  className="btn fullbtn"
+                  disabled={busy}
+                  onClick={beginTrial}
+                >
+                  Start free trial, no card <ArrowRight />
+                </button>
+              </>
+            )}
+          {modal.kind === "pay" && modal.plan === "pro" && !info.trialDays && (
             <>
               <h2>Recruiter plan</h2>
-              <h2>{"$" + info.recruiterRate.monthlyUSD + " / month"}</h2>
+              <h2>
+                {"$" + info.recruiterRate.monthlyUSD + " / month"}
+                {info.paymentCurrency === "LKR" && info.paymentRateLKR
+                  ? " · LKR " +
+                    Math.round(
+                      info.recruiterRate.monthlyUSD * info.paymentRateLKR,
+                    ).toLocaleString("en-US")
+                  : ""}
+              </h2>
               <span className="rate-place">
                 <MapPin size={15} />
-                {u.recruiter.location} · USD
+                {u.recruiter.location} ·{" "}
+                {info.paymentCurrency === "LKR" ? "LKR via OnePay" : "USD"}
               </span>
-              {info.trialDays > 0 && (
-                <p className="trial-note">
-                  <b>{info.trialDays} days free.</b> Nothing is charged today.
-                  Your card is first charged on{" "}
-                  {new Date(
-                    Date.now() + info.trialDays * 86400000,
-                  ).toLocaleDateString(undefined, {
-                    day: "numeric",
-                    month: "long",
-                  })}{" "}
-                  unless you cancel before then.
-                </p>
-              )}
               <p>
-                Post jobs, review applicants and contact candidates. Renews
-                monthly until canceled.
+                {info.paymentProvider === "onepay"
+                  ? "Post jobs, review applicants and contact candidates for 30 days via OnePay."
+                  : "Post jobs, review applicants and contact candidates. Renews monthly until canceled."}
               </p>
               {info.demo && (
                 <p className="hint">
                   Demo checkout · No money will be charged.
                 </p>
               )}
-              {!info.billing && <p>Payments are awaiting configuration.</p>}
               <button
                 className="btn fullbtn"
                 disabled={busy || !info.billing}
                 onClick={beginPayment}
               >
-                {info.trialDays > 0
-                  ? "Start " + info.trialDays + "-day free trial"
-                  : info.demo
-                    ? "Simulate payment"
-                    : "Continue to Stripe"}{" "}
+                {info.demo
+                  ? "Simulate payment"
+                  : info.paymentProvider === "onepay"
+                    ? "Continue to OnePay"
+                    : info.billing
+                      ? "Continue to Stripe"
+                      : "Online payments opening soon"}{" "}
                 <ArrowRight />
               </button>
             </>
@@ -1041,7 +1135,8 @@ function Jobs({ c, query, home }) {
               let k = i ? "type" : "mode";
               return (
                 <select
-                  aria-label={k}
+                  name={k}
+                  aria-label={i ? "Job type" : "Workplace"}
                   key={k}
                   value={params.get(k) || ""}
                   onChange={(e) => updateFilter(k, e.target.value)}
@@ -1560,7 +1655,7 @@ function Recruiter({ c }) {
             await c.refresh();
             if (c.route === "recruiter?from=plan") return c.go("talent");
             if (c.route === "recruiter?from=talent")
-              return location.assign("/talent/#company");
+              return location.assign(site.talent + "#company");
             c.go("account");
             c.say("Profile saved.");
           });
@@ -1641,6 +1736,7 @@ function Profile({ c, query }) {
         photo: picture,
         linkedin: linkedin.trim(),
         emailAlerts: !!b.emailAlerts,
+        aiConsent: c.info.aiReview ? !!b.aiConsent : undefined,
         visible: !!b.visible,
         remove,
       });
@@ -1762,6 +1858,22 @@ function Profile({ c, query }) {
           Allow subscribed recruiters to find my profile, see my email, download
           my resume and send me invitations. I can switch this off anytime.
         </label>
+        {c.info.aiReview && (
+          <label className="consent full">
+            <input
+              type="checkbox"
+              name="aiConsent"
+              defaultChecked={!!u.aiConsent}
+            />
+            <span>
+              <b>Let AI read my resume for job matches</b>
+              <br />
+              Sends my profile and resume text to OpenAI, without my contact
+              details, when a recruiter compares candidates. A person makes the
+              decision. Optional, and I can switch it off anytime.
+            </span>
+          </label>
+        )}
         <small className="full">
           Your picture and LinkedIn link are shared with employers you apply to
           and recruiters who can see your profile. Employers you apply to and
@@ -1788,14 +1900,48 @@ function Profile({ c, query }) {
 function Pricing({ c, locked }) {
   const rate = c.info.recruiterRate;
   const trial = c.u?.pro ? 0 : c.info.trialDays;
+  // Without a payment gateway, only the free trial can be started.
+  const closed = !!c.u?.recruiter && !c.u.pro && !trial && !c.info.billing;
+  const support = c.info.privacy?.email;
   return (
     <section className="inner center">
       <h2>{locked ? "Start hiring with Handpick" : "Simple pricing"}</h2>
       <p>
         {locked
           ? "Post an opening or search the directory for your next hire."
-          : "Finding work is free. Pay only for a finished resume or a recruiting plan."}
+          : c.info.freeResumes
+            ? "Finding work is free. Resume downloads are free for now too."
+            : "Finding work is free. Pay only for a finished resume or a recruiting plan."}
       </p>
+      {!!c.u?.trialEnds && (
+        <p className="trial-note" role="status">
+          {c.u.pro ? (
+            <>
+              <b>Your free trial runs until {shortDate(c.u.trialEnds)}.</b>{" "}
+              Nothing is charged when it ends.
+            </>
+          ) : (
+            <>
+              <b>Your free trial ended on {shortDate(c.u.trialEnds)}.</b>{" "}
+              Nothing was charged. Your hiring profile, shortlist and
+              invitations are saved.
+            </>
+          )}
+          {closed && (
+            <>
+              {" "}
+              Paid plans are not open yet.
+              {support && (
+                <>
+                  {" "}
+                  To keep hiring, email{" "}
+                  <a href={"mailto:" + support}>{support}</a>.
+                </>
+              )}
+            </>
+          )}
+        </p>
+      )}
       <div className={locked ? "plans company-plan" : "plans"}>
         {[
           [
@@ -1812,8 +1958,10 @@ function Pricing({ c, locked }) {
           ],
           [
             "Resume builder",
-            "$" + pdfPriceUSD,
-            "Per resume version",
+            "$" + (c.info.freeResumes ? 0 : pdfPriceUSD),
+            c.info.freeResumes
+              ? "Free for now · Later $" + pdfPriceUSD + " per resume version"
+              : "Per resume version",
             [
               layouts.length + " templates in five colors",
               "AI writing assistant",
@@ -1826,8 +1974,9 @@ function Pricing({ c, locked }) {
             "Recruiter",
             rate ? "$" + rate.monthlyUSD : "Local rate",
             rate
-              ? (trial ? trial + " days free, then monthly · " : "Per month · ") +
-                rate.market
+              ? "Per month · " +
+                rate.market +
+                (trial ? " · First " + trial + " days free, no card" : "")
               : "Complete your hiring profile",
             [
               "Post jobs and share direct links",
@@ -1839,7 +1988,9 @@ function Pricing({ c, locked }) {
               : c.u?.recruiter
                 ? trial
                   ? "Start free trial"
-                  : "Subscribe"
+                  : closed
+                    ? "Paid plans open soon"
+                    : "Subscribe"
                 : "Create hiring profile",
             c.u?.pro ? "company" : locked || "talent",
           ],
@@ -1858,6 +2009,7 @@ function Pricing({ c, locked }) {
               ))}
               <button
                 className="btn fullbtn"
+                disabled={i === 2 && closed}
                 onClick={() =>
                   i === 1
                     ? c.go(url)
@@ -1874,12 +2026,12 @@ function Pricing({ c, locked }) {
         )}
       </div>
       <p>
-        All prices in USD. The recruiter plan renews monthly until canceled.
+        All prices in USD. A paid recruiter plan renews monthly until canceled.
         {trial > 0 &&
           " New recruiters get " +
             trial +
-            " days free: a card is required and is first charged when the trial ends."}
-        {c.u.pro && (
+            " days free with no card details. The trial ends by itself and never turns into a paid plan."}
+        {c.u.pro && !c.u.trialEnds && (
           <span className="rate-context">
             Recruiter pricing is for new subscriptions. Check your billing
             account for your current rate.
@@ -1932,9 +2084,18 @@ function Account({ c }) {
         </button>
       </div>
       <p>
-        {u.email} · {u.pro ? "Recruiter plan active" : "Free account"} ·{" "}
-        {u.recruiter?.company || ""}{" "}
-        {u.role ? (u.visible ? "Discoverable" : "Private profile") : ""}
+        {[
+          u.email,
+          !u.pro
+            ? "Free account"
+            : u.trialEnds
+              ? "Free trial until " + shortDate(u.trialEnds)
+              : "Recruiter plan active",
+          u.recruiter?.company,
+          u.role ? (u.visible ? "Discoverable" : "Private profile") : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </p>
       <div className="row">
         <a className="btn" href="#profile">
@@ -1943,7 +2104,10 @@ function Account({ c }) {
         <a className="btn outline" href="#recruiter">
           {u.recruiter ? "Edit hiring profile" : "Create hiring profile"}
         </a>
-        <a className="btn" href={u.recruiter ? "/talent/#company" : "/talent/"}>
+        <a
+          className="btn"
+          href={u.recruiter ? site.talent + "#company" : site.talent}
+        >
           Handpick Talent <ArrowUpRight />
         </a>
         <a className="btn outline" href="#builder">
@@ -1968,7 +2132,7 @@ function Account({ c }) {
       )}
       {info.downloads.length > 0 && (
         <>
-          <h3>Purchased resumes</h3>
+          <h3>Your resumes</h3>
           {info.downloads.map((d, i) => (
             <div className="rf-purchase" key={d.id}>
               <span>
@@ -2075,7 +2239,11 @@ function Account({ c }) {
           c.show({
             kind: "confirm",
             title: "Delete account?",
-            text: "Your profile, job match preferences, jobs, applications, reviews, invitations, uploads and access to purchased documents will be permanently removed.",
+            text:
+              "Your profile, job match preferences, jobs, applications, reviews, invitations, uploads and access to purchased documents will be permanently removed." +
+              (info.trialDays
+                ? ""
+                : " You cannot start another free trial with the same Google account."),
             action: () => end("delete"),
           })
         }
@@ -2178,9 +2346,11 @@ function Builder({ c }) {
     } else load();
   }
   const change = (delta) => {
-    let next = { ...d, ...delta };
-    set(next);
-    save("draft", next);
+    set((prev) => {
+      const next = { ...prev, ...delta };
+      save("draft", next);
+      return next;
+    });
   };
   function write(whole = false) {
     c.run(async () => {
@@ -2229,6 +2399,7 @@ function Builder({ c }) {
         c.go("builder?guide=" + id + (editing ? "&edit=1" : ""))
       }
       complete={complete(c.u)}
+      free={c.info.freeResumes}
       useExample={loadExample}
       draft={d}
       select={choose}

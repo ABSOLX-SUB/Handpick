@@ -1,0 +1,9 @@
+# For a server that already runs nginx for other sites. In .env set:
+#   COMPOSE_PROJECT_NAME=handpick-talent
+#   COMPOSE_FILE=compose.yml:compose.nginx.yml
+# Then add ops/nginx-handpick.conf to nginx. Caddy never starts.
+services:
+  app:
+    ports: ["127.0.0.1:4180:4080"]
+  proxy:
+    profiles: ["caddy"]

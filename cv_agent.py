@@ -221,10 +221,10 @@ def analyze(data):
                     found[key] = {"skill":key, "source":source, "quote":quote}
         terms.update(found)
         facts, conflicts = stated_details(parsed["blocks"])
-        docs.append((record["id"], parsed["status"], found, facts, conflicts))
+        docs.append((record["id"], parsed["status"], found, facts, conflicts, parsed["blocks"]))
     embedding = vectors(sorted(terms)) if docs else {}
     rows = []
-    for uid, status, found, facts, conflicts in docs:
+    for uid, status, found, facts, conflicts, blocks in docs:
         matches = [t for t in required if t in found]
         extras = [t for t in preferred if t in found]
         missing = [t for t in required if t not in found]
@@ -240,7 +240,8 @@ def analyze(data):
         rows.append({"id":uid,"status":status,"matches":matches,"missing":missing,"extras":extras,
                      "proof":[found[t] for t in matches+extras],"related":related,
                      "otherSkills":[s for s in found if s not in wanted][:15],
-                     "facts":facts, "conflicts":conflicts})
+                     "facts":facts, "conflicts":conflicts,
+                     **({"blocks":blocks} if data.get("blocks") else {})})
     return {"rows":rows, "requirements":required, "preferred":preferred}
 
 

@@ -1,0 +1,16 @@
+# Optional VPS host crontab for Handpick (Docker Compose deployment)
+# Note: Handpick already runs in-app daily job sync (IMPORT_JOBS=true) and
+# in-app daily integrity-checked SQLite backups (AUTO_BACKUP=true, 14-day retention).
+#
+# Use this crontab if you also want explicit host-scheduled runs or off-host
+# backup copies (e.g. rsync/rclone to S3/Backblaze/another server).
+#
+# Install on VPS:  crontab -e  (replace /opt/handpick-talent with your repo path)
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Daily SQLite backup at 03:00 UTC (writes verified snapshot into data/backups/)
+0 3 * * * cd /opt/handpick-talent && docker compose exec -T app npm run backup >> /var/log/handpick-backup.log 2>&1
+
+# Scheduled job-board refresh inside Sri Lanka daily window (06:00 & 14:00 UTC)
+0 6,14 * * * cd /opt/handpick-talent && docker compose exec -T app npm run sync:scheduled >> /var/log/handpick-sync.log 2>&1

@@ -145,7 +145,7 @@ export function InterviewReview({
           ))}
         </div>
         <h3 className="iv-question">{current.question}</h3>
-        {editable && (
+        {editable && demo && (
           <div className="iv-mode" role="group" aria-label="Answer source">
             <button
               disabled={busy}

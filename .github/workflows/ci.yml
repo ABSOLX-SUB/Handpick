@@ -1,0 +1,181 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  quality-and-security:
+    name: Quality, Hygiene & Security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify repo hygiene, secret scan & JS syntax
+        run: npm run check:hygiene
+
+      - name: Check Python syntax
+        run: python -m py_compile cv_agent.py
+
+      - name: Install dependencies (clean lockfile)
+        run: npm ci
+
+      - name: Audit production dependencies (fail on high/critical)
+        run: npm audit --omit=dev --audit-level=high
+
+  build-and-test:
+    name: Build & Full Test Suite
+    needs: quality-and-security
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Node.js dependencies
+        run: npm ci
+
+      - name: Set up Python CV virtual environment
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium & system libraries
+        run: npx playwright install --with-deps chromium
+
+      - name: Cache local speech model
+        uses: actions/cache@v4
+        with:
+          path: models/whisper-en
+          key: speech-model-${{ hashFiles('install-speech.js') }}
+
+      - name: Prepare local speech model
+        run: npm run setup:speech
+
+      - name: Build production web & Handpick Talent bundles
+        run: npm run build
+
+      - name: Verify production bundle outputs exist
+        run: |
+          test -f dist/index.html
+          test -f handpick-talent/dist/index.html
+
+      - name: Run full test suite (unit, OAuth, OnePay, Python CV & Playwright E2E)
+        run: npm test
+
+  docker-smoke-test:
+    name: Docker Production Build & Hardened Smoke Test
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build production Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: handpick:ci-smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Boot hardened production container & verify health/security/backup
+        run: |
+          set -euo pipefail
+          CID=$(docker run -d \
+            --name handpick-ci-smoke \
+            --init \
+            --shm-size=512m \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            -p 127.0.0.1:4080:4080 \
+            -e DEMO=false \
+            -e DOMAIN=talent.youhandpick.com \
+            -e BASE_URL=https://talent.youhandpick.com \
+            -e TRUST_PROXY=1 \
+            -e GOOGLE_CLIENT_ID=123456-ci.apps.googleusercontent.com \
+            -e GOOGLE_CLIENT_SECRET=ci-oauth-test-secret \
+            -e IMPORT_JOBS=false \
+            -e AUTO_BACKUP=false \
+            handpick:ci-smoke)
+          trap 'docker logs "$CID" || true; docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4080/healthz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          curl -fsS http://127.0.0.1:4080/healthz
+          ME=$(curl -fsS http://127.0.0.1:4080/api/me)
+          echo "GET /api/me -> $ME"
+          echo "$ME" | node -e '
+            const d = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (d.demo !== false) throw new Error("Expected demo=false");
+            if (d.google !== true) throw new Error("Expected google=true");
+          '
+
+          DEMO_STATUS=$(curl -s -o /dev/null -w '%{http_code}' \
+            -X POST \
+            -H 'Content-Type: application/json' \
+            -H 'Origin: https://talent.youhandpick.com' \
+            -d '{}' \
+            http://127.0.0.1:4080/api/demo)
+          test "$DEMO_STATUS" -eq 403
+
+          HOME_STATUS=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4080/)
+          TALENT_STATUS=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4080/talent/)
+          test "$HOME_STATUS" -eq 200
+          test "$TALENT_STATUS" -eq 200
+
+          docker exec "$CID" npm run backup
+          echo "Docker production smoke test PASSED."

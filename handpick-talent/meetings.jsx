@@ -214,7 +214,7 @@ function FirstInterview({ demo, live, speech, callButton }) {
           {[
             ["call", "Live call"],
             ["paste", "Paste transcript"],
-            ["sample", "Example"],
+            ...(demo ? [["sample", "Example"]] : []),
           ].map(([id, label]) => (
             <button
               key={id}

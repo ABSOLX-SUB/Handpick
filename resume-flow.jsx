@@ -371,6 +371,7 @@ export function ResumeFlow({
   const [zoom, show] = React.useState(false);
   const [problem, warn] = React.useState("");
   const root = useRef(null);
+  const moved = useRef(false);
   const layout = layouts.find((l) => l.id === templates[d.template].layout);
   const major = d.major === "Other" ? d.specialty : d.major;
   const fieldProps = (k) => ({
@@ -385,10 +386,14 @@ export function ResumeFlow({
       behavior: scrollBehavior(),
       block: "start",
     });
-    requestAnimationFrame(() =>
-      root.current?.querySelector("h2")?.focus({ preventScroll: true }),
-    );
+    moved.current = true;
   }
+  // Focus with the new step on screen, never a frame later while someone types.
+  React.useLayoutEffect(() => {
+    if (moved.current)
+      root.current?.querySelector("h2")?.focus({ preventScroll: true });
+    moved.current = false;
+  }, [step]);
   function issue(n) {
     const missing = (k) => !d[k]?.trim();
     if (n === 0 && !major?.trim()) return "Choose your major to continue.";
@@ -792,33 +797,35 @@ export function ResumeFlow({
                   {...fieldProps("summary")}
                 />
               </div>
-              <div className="rf-ai">
-                <button
-                  type="button"
-                  className="btn assist"
-                  disabled={c.busy}
-                  onClick={() => write(false)}
-                >
-                  <Sparkles size={16} />
-                  {c.info.ai ? "Write with AI" : "Generate sample summary"}
-                </button>
-                <button
-                  type="button"
-                  className="btn outline"
-                  disabled={c.busy}
-                  onClick={() => write(true)}
-                >
-                  {c.info.ai
-                    ? "Draft resume with AI"
-                    : "Generate sample resume"}
-                </button>
-                <small>
-                  {c.info.ai
-                    ? "Sends your job title, skills and work or project notes to OpenAI. A full draft rewrites your summary, skills and work notes."
-                    : "Sample mode uses your answers to write an introduction and keeps your original work notes. It runs without AI."}{" "}
-                  Check the result before continuing.
-                </small>
-              </div>
+              {(c.info.ai || c.info.demo) && (
+                <div className="rf-ai">
+                  <button
+                    type="button"
+                    className="btn assist"
+                    disabled={c.busy}
+                    onClick={() => write(false)}
+                  >
+                    <Sparkles size={16} />
+                    {c.info.ai ? "Write with AI" : "Generate sample summary"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn outline"
+                    disabled={c.busy}
+                    onClick={() => write(true)}
+                  >
+                    {c.info.ai
+                      ? "Draft resume with AI"
+                      : "Generate sample resume"}
+                  </button>
+                  <small>
+                    {c.info.ai
+                      ? "Sends your job title, skills and work or project notes to OpenAI. A full draft rewrites your summary, skills and work notes."
+                      : "Sample mode uses your answers to write an introduction and keeps your original work notes. It runs without AI."}{" "}
+                    Check the result before continuing.
+                  </small>
+                </div>
+              )}
             </>
           )}
           {problem && (
@@ -887,10 +894,17 @@ export function ResumeFlow({
             </div>
             <div className="rf-box rf-files">
               <h3>
-                <LockKeyhole size={19} /> Get both files
+                {c.info.freeResumes ? (
+                  <Download size={19} />
+                ) : (
+                  <LockKeyhole size={19} />
+                )}{" "}
+                Get both files
               </h3>
               <p>
-                One payment removes the Handpick watermark from this version.
+                {c.info.freeResumes
+                  ? "Free for now, with no card and no watermark."
+                  : "One payment removes the Handpick watermark from this version."}{" "}
                 Choose which file to download first.
               </p>
               <div className="rf-formats">
@@ -926,9 +940,11 @@ export function ResumeFlow({
                 }}
               >
                 <Download size={17} />
-                {complete
-                  ? "Unlock PDF & Word · $" + pdfPriceUSD
-                  : "Continue to download"}
+                {c.info.freeResumes
+                  ? "Download PDF & Word · Free"
+                  : complete
+                    ? "Unlock PDF & Word · $" + pdfPriceUSD
+                    : "Continue to download"}
               </button>
             </div>
             <button className="rf-edit" onClick={() => move(1)}>

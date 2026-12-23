@@ -14,7 +14,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { PlatformCredit, TalentBrand } from "../web-common.jsx";
+import { PlatformCredit, site, TalentBrand } from "../web-common.jsx";
 import { candidates, roles } from "../company-sample.js";
 import { WhyHandpick, HiringGuide } from "./story.jsx";
 import { InterviewSection } from "./interviews.jsx";
@@ -52,11 +52,11 @@ const tools = [
     icon: BriefcaseBusiness,
     label: "Post jobs",
     title: "Track every role in one place.",
-    text: "Publish a job and Handpick drafts a LinkedIn post with the application link. Connect LinkedIn to share it now or schedule it for later. Follow applications and shortlists by role.",
+    text: "Publish a job and Handpick drafts a LinkedIn post with the application link, ready to edit and copy. Follow applications and shortlists by role.",
     link: "Explore job posts",
   },
 ];
-const questions = [
+const questions = (days, demo) => [
   [
     "Where is Handpick based?",
     "Handpick is an HR technology company based in the United Arab Emirates. We built Handpick Talent for employers and recruiters who want to find, contact and interview candidates in one place.",
@@ -91,11 +91,19 @@ const questions = [
   ],
   [
     "Can I try the dashboard before subscribing?",
-    "Yes. Open the dashboard to explore fictional roles and profiles. Try posting a job, searching for candidates or creating a shortlist. In the local demo, interview links and submissions expire after 24 hours.",
+    demo
+      ? "Yes. Open the dashboard to explore fictional roles and profiles. Try posting a job, searching for candidates or creating a shortlist. In the local demo, interview links and submissions expire after 24 hours."
+      : "Yes. The free trial opens the full dashboard. Post your own jobs, search candidates who chose to be found, and create a shortlist.",
   ],
   [
     "How much does Handpick Talent cost?",
-    "Every new recruiter gets 7 days free. Create a hiring profile with your company location to see the monthly price for your region, then add a card to start the trial. Nothing is charged until the trial ends, and you can cancel before then.",
+    "New recruiters start with a free trial" +
+      (days ? " of " + days + " days" : "") +
+      ". After that, a paid plan is optional. Create a hiring profile with your company location to see the monthly price for your region.",
+  ],
+  [
+    "Do I need a card for the free trial?",
+    "No. We never ask for card or payment details to start it. The trial ends by itself, so there is nothing to cancel and nothing is charged. Each account gets one trial.",
   ],
   [
     "Can I review resumes we already have?",
@@ -200,7 +208,7 @@ const moves = [
   "Build your company around great people",
 ];
 
-export default function Landing({ user, demo, trial }) {
+export default function Landing({ user, demo, trial, trialLength }) {
   const [feature, select] = useState(0);
   const [index, setIndex] = useState(0);
   const [recipient, setRecipient] = useState(null);
@@ -216,8 +224,8 @@ export default function Landing({ user, demo, trial }) {
   }
   const [menu, toggle] = useState(false);
   const tool = tools[feature];
-  const start = user?.pro ? "#post" : user ? "/#talent" : "#signin";
-  const needsPlan = tool.tab === "ai" && !demo && !user?.pro;
+  const start = user?.pro ? "#post" : user ? site.jobs + "#talent" : "#signin";
+  const needsPlan = !demo && !user?.pro;
   const offer = trial > 0 && !user?.pro;
   const action = user?.pro
     ? "Post a job"
@@ -225,6 +233,12 @@ export default function Landing({ user, demo, trial }) {
       ? "See plans"
       : "Start hiring";
   const cta = offer ? "Start free trial" : action;
+  const dashboard = (demo || user?.pro) && (
+    <a className="btn outline" href="#company">
+      <LayoutDashboard size={17} />
+      {user?.pro ? "My dashboard" : "Explore demo"}
+    </a>
+  );
   function jump(id) {
     toggle(false);
     document.getElementById(id)?.scrollIntoView({ behavior: scrollBehavior() });
@@ -330,15 +344,12 @@ export default function Landing({ user, demo, trial }) {
               <a className="btn primary" href={start}>
                 {cta}
               </a>
-              <a className="btn outline" href="#company">
-                <LayoutDashboard size={17} />
-                {user?.pro ? "My dashboard" : "Explore demo"}
-              </a>
+              {dashboard}
             </div>
             {offer && (
               <small className="ht-terms">
                 <Check size={15} /> {trial} days free
-                <Check size={15} /> Cancel anytime
+                <Check size={15} /> No card needed
               </small>
             )}
             <div className="ht-integrations">
@@ -437,7 +448,7 @@ export default function Landing({ user, demo, trial }) {
                           : "")
                   }
                 >
-                  {needsPlan ? action : tool.link}
+                  {needsPlan ? cta : tool.link}
                   <ArrowRight size={17} />
                 </a>
               </div>
@@ -470,7 +481,7 @@ export default function Landing({ user, demo, trial }) {
               {offer
                 ? "Post a role, let AI screen every CV and invite the best fit. Free for " +
                   trial +
-                  " days."
+                  " days, no card needed."
                 : "Post a role, let AI screen every CV and invite the best fit."}
             </p>
           </div>
@@ -478,10 +489,7 @@ export default function Landing({ user, demo, trial }) {
             <a className="btn primary" href={start}>
               {cta}
             </a>
-            <a className="btn outline" href="#company">
-              <LayoutDashboard size={17} />
-              {user?.pro ? "My dashboard" : "Explore demo"}
-            </a>
+            {dashboard}
           </div>
         </section>
         <section id="faq" className="ht-width ht-section ht-faq">
@@ -489,7 +497,7 @@ export default function Landing({ user, demo, trial }) {
             Hiring <em>FAQs</em>
           </h2>
           <div>
-            {questions.map(([question, answer]) => (
+            {questions(trialLength, demo).map(([question, answer]) => (
               <details key={question} name="hiring">
                 <summary>
                   {question}
@@ -520,23 +528,18 @@ export default function Landing({ user, demo, trial }) {
             </h2>
             <p>
               {offer
-                ? "Full access from the first minute: candidate search, AI screening, email outreach and interviews. Nothing is charged for " +
-                  trial +
-                  " days, and you can cancel before then."
+                ? "Full access from the first minute: candidate search, AI screening, email outreach and interviews. No card details, and nothing to cancel."
                 : "Search for people open to offers, let AI screen every CV and reach the best fit by email."}
             </p>
             <div className="ht-buttons">
               <a className="btn primary" href={start}>
                 {cta}
               </a>
-              <a className="btn outline" href="#company">
-                <LayoutDashboard size={17} />
-                {user?.pro ? "My dashboard" : "Explore demo"}
-              </a>
+              {dashboard}
             </div>
             {offer && (
               <small>
-                Card required · Cancel anytime · One trial per account
+                No card needed · Ends by itself · One trial per account
               </small>
             )}
           </div>
@@ -544,7 +547,7 @@ export default function Landing({ user, demo, trial }) {
             <ol className="ht-days" aria-label="How the free trial works">
               <li>
                 <b>Today</b>
-                <span>Add a card and unlock everything</span>
+                <span>Create your hiring profile. No card needed</span>
                 <em>$0</em>
               </li>
               <li>
@@ -554,7 +557,8 @@ export default function Landing({ user, demo, trial }) {
               </li>
               <li>
                 <b>After day {trial}</b>
-                <span>Your monthly plan starts, unless you cancel</span>
+                <span>The trial ends. Subscribe only if you want to</span>
+                <em>No charge</em>
               </li>
             </ol>
           )}
@@ -567,8 +571,10 @@ export default function Landing({ user, demo, trial }) {
             <PlatformCredit />
           </span>
 
-          <a href="/#privacy">Privacy policy</a>
-          <a href="/#cookies">Cookies</a>
+          <a href={site.jobs + "#privacy"}>Privacy policy</a>
+          <a href={site.jobs + "#cookies"}>Cookies</a>
+          <a href={site.jobs + "#terms"}>Terms</a>
+          <a href={site.jobs + "#refunds"}>Refunds</a>
           {demo && <small>Local demo</small>}
         </div>
       </footer>
