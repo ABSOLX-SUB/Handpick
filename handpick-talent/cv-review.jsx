@@ -697,7 +697,7 @@ export default function CVReview({
           </div>
           <span className="cv-local">
             <LockKeyhole size={14} />
-            Local Python agent
+            {options?.ai ? "Local + OpenAI review" : "Local Python agent"}
           </span>
         </div>
         <div className="cv-cols">
@@ -768,7 +768,8 @@ export default function CVReview({
                 <option value="directory">All discoverable profiles</option>
                 {source && (
                   <option value="import">
-                    {title[source.type]} · {source.count} CVs
+                    {title[source.type]} · {source.count} CV
+                    {source.count !== 1 ? "s" : ""}
                   </option>
                 )}
               </select>
@@ -1080,16 +1081,13 @@ export default function CVReview({
               <details className="cv-method">
                 <summary>How profiles are compared</summary>
                 <p>
-                  Direct required skill matches come first, followed by the
-                  number of job preferences met, preferred skills and related
-                  skills.{" "}
                   {result.ai?.read > 0
-                    ? "OpenAI looked for evidence in " +
+                    ? "Direct required skill matches come first, followed by skills shown in described work, job preferences met, preferred skills and related skills. OpenAI looked for evidence in " +
                       result.ai.read +
                       " of " +
                       rows.length +
-                      " profiles, and Handpick kept only quotes found in the CV. Between equal matches, skills shown in described work rank above skills that are only listed. Profiles marked Basic match use keywords only. "
-                    : "Skills are found by keyword, with related skills suggested by a local model. "}
+                      " profiles, and Handpick kept only quotes found in the CV. Profiles marked Basic match use keywords only. "
+                    : "Direct required skill matches come first, followed by the number of job preferences met, preferred skills and related skills. Skills are found by keyword, with related skills suggested by a local model. "}
                   The badge requires direct matches
                   for all required skills and all selected job preferences.
                   Unknowns, unsupported requirements and unreadable CVs need
@@ -1100,14 +1098,19 @@ export default function CVReview({
                   rejected or contacted.
                 </p>
               </details>
-              {rows.map((x) => (
+              {rows.map((x) => {
+                const avatarName =
+                  (x.name || "CV").replace(/^[\d._\s-]+/, "") ||
+                  x.name ||
+                  "CV";
+                return (
                 <article
                   key={x.id}
                   className={"dashpanel cv-result" + (x.best ? " lead" : "")}
                 >
                   <div className="cv-head">
                     <div className="cv-title">
-                      <Avatar name={x.name || "CV"} />
+                      <Avatar name={avatarName} />
                       <div>
                         <b>{x.name}</b>
                         <small>
@@ -1142,7 +1145,8 @@ export default function CVReview({
                     </div>
                   )}
                 </article>
-              ))}
+                );
+              })}
             </>
           )}
         </section>
