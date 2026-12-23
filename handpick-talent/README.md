@@ -14,6 +14,22 @@ The public [Talent home page](http://localhost:4080/talent/) has a dedicated [co
 
 Visitors can explore fictional jobs and candidates. Preview changes stay in the tab. An active recruiter subscription opens the live workspace. Links to published jobs open on the job seeker site at `/#job?ref=…`. Old `/#company` links forward to Talent and retain their selected tab.
 
+## LinkedIn posts
+
+Publishing a company job automatically saves a private LinkedIn draft with the vacancy, even before the recruiter connects LinkedIn. Each draft follows the same format with the role, company, location, workplace, job type, description, skills, invitation to apply and hashtags. Handpick adds the public job link when you copy, publish or schedule. Imported listings do not trigger drafts.
+
+The draft opens immediately after publication. Select **Save draft** to keep your edits, or **Restore draft** to return to the original format. Reopen a draft from **Job posts** or [LinkedIn posts](http://localhost:4080/talent/#company?tab=linkedin). Review the text and destination, then approve immediate publication or select a date, time and time zone. Handpick supports one published feed post per vacancy. LinkedIn Jobs listings and paid campaigns are separate.
+
+In demo mode the connection, publishing and schedule are simulated in the current browser tab. No LinkedIn credentials are needed. For live publishing, follow the [project setup](../README.md) and these steps.
+
+1. Set `DEMO=false` and use a public HTTPS `BASE_URL` without a trailing slash. In your LinkedIn developer app register the exact callback URL `<TALENT_URL>/api/linkedin/callback`, or `<BASE_URL>/api/linkedin/callback` when Talent has no address of its own. Enable [Sign In with LinkedIn using OpenID Connect](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2) and [Share on LinkedIn](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin).
+2. Set `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` on the server. Keep the existing `MAIL_ENCRYPTION_KEY` stable across restarts. On a fresh deployment use 32 random bytes encoded as base64. Changing the key invalidates existing encrypted connections.
+3. Job links use `BASE_URL`. Set `PUBLIC_JOBS_URL` only if the job seeker site has another public HTTPS origin. Route `/j/<shareKey>` on that origin to the same backend. Open a sample link while signed out to verify that it leads to the vacancy.
+4. For profile publishing leave `LINKEDIN_PAGES_VERSION` empty. To enable company Pages, obtain access to `r_organization_admin` and `w_organization_social` and set this variable to a supported [LinkedIn Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api) version in `YYYYMM` format. Reconnect after enabling Pages so LinkedIn can request those permissions.
+5. Run `npm run build` and restart the backend with `npm start`. In a live recruiter workspace select **Connect LinkedIn** and authorize the account. Verify the selected profile or Page before approving a post.
+
+Keep the server running with persistent SQLite storage. It checks for due posts every 15 seconds even when the browser is closed. A delayed server restart can delay publication. Cancel queued posts in the dashboard before they are sent. Closing a job or disconnecting the account clears pending posts. Existing public posts remain on LinkedIn. Reconnect if authorization expires. If delivery is uncertain, check the LinkedIn feed before taking further action. Handpick avoids automatically resending a post that may already have been published.
+
 ## Interview studio
 
 Open [Interview studio](http://localhost:4080/talent/#company?tab=interviews) and select **Create interview**. Use a posted job, a custom brief or **Import FoloUp plan**. Review the candidate introduction and set 0–3 follow-ups on each of 1–8 questions. Create the link, then open the candidate page in a separate browser to test it. Localhost links work on the same machine. Use a public HTTPS origin and production accounts for remote interviews.

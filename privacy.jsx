@@ -377,6 +377,17 @@ export function Policy({ info, cookies = false }) {
               handling reports.
             </p>
             <p>
+              When you connect LinkedIn, we store an encrypted access token,
+              its expiry, and the names and IDs of the accounts you can publish
+              from. Publishing a vacancy creates a private LinkedIn draft from
+              public job details. Saved drafts expire with the job. When you publish
+              or schedule a post, we send the approved text and job link to
+              LinkedIn for public display at the selected time. We keep the
+              post, schedule and delivery status until the job is deleted.
+              Disconnecting removes the connection and cancels queued posts.
+              Posts already sent remain on LinkedIn until you remove them there.
+            </p>
+            <p>
               In-app invitations share the sender’s name, company if available,
               email and message with the recipient. Recruiters can connect Gmail
               or Outlook to send individual emails. The provider receives the

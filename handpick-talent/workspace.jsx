@@ -27,10 +27,12 @@ import {
 } from "../web-common.jsx";
 import { MailSettings } from "./outreach.jsx";
 import { photoURL } from "../profile-details.js";
+import { LinkedInIcon } from "./linkedin.jsx";
 
 export const tabs = {
   overview: ["Overview", LayoutDashboard],
   jobs: ["Job posts", BriefcaseBusiness],
+  linkedin: ["LinkedIn posts", LinkedInIcon],
   applicants: ["Applicants", Users],
   talent: ["Find talent", Search],
   shortlist: ["Shortlist", Bookmark],

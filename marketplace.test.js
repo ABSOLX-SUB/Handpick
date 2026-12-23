@@ -802,6 +802,17 @@ test(
     const posted = (await json(r, "me")).posted[0];
     const job = posted.id;
     assert.match(posted.shareKey, /^[a-f0-9]{24}$/);
+    await wait(r, "Your LinkedIn draft is ready");
+    const draftField = r.getByLabel("Post text", { exact: true });
+    assert.equal(await draftField.inputValue(), posted.linkedinDraft);
+    assert.match(posted.linkedinDraft, /^Now hiring — Lead Architect at Paris Lab\n\nColombo, Sri Lanka · Hybrid · Full-time/);
+    assert.match(posted.linkedinDraft, /Design spaces\n\nKey skills include BIM, Figma\./);
+    assert.doesNotMatch(posted.linkedinDraft, /240000|45 km/);
+    const edited = posted.linkedinDraft + " #Architecture";
+    await draftField.fill(edited);
+    await click(r, "Save draft");
+    await wait(r, "Draft saved. You can find it in LinkedIn posts.");
+    assert.equal((await json(r, "me")).posted[0].linkedinDraft, edited);
     assert.equal((await json(r, "me")).recruiterRate.monthlyUSD, 250);
     const url = base + "#job?ref=" + posted.shareKey;
     assert.equal(await r.locator(".new-opening input").inputValue(), url);
@@ -816,6 +827,9 @@ test(
     );
     await r.locator(".jobline .copy-job").first().click();
     assert.equal(await r.evaluate(() => window.testCopy), url);
+    await click(r, "Copy post with link");
+    await wait(r, "Copied the post and application link.");
+    assert.equal(await r.evaluate(() => window.testCopy), edited + "\n\n" + url);
     const visitor = await b.newPage();
     visitor.setDefaultTimeout(6500);
     await visitor.goto(url);
@@ -823,6 +837,8 @@ test(
     await wait(visitor, "Lead Architect");
     await wait(visitor, "Design spaces");
     const shared = await json(visitor, "openings/" + posted.shareKey);
+    assert.ok(!("linkedinDraft" in shared));
+    assert.equal((await post(visitor, "jobs/" + job + "/linkedin-draft", { body: "Edit" })).status(), 401);
     assert.ok(
       !("owner" in shared || "email" in shared || "applicants" in shared),
     );

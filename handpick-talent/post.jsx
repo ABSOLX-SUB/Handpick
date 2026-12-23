@@ -46,6 +46,7 @@ export default function Post({ c }) {
         <small className="full">
           Handpick deletes this job, its application records and its public link
           30 days after publication. You can close applications earlier.
+          Once published, you can review an automatic LinkedIn draft and choose when to share it.
         </small>
         <button className="btn full">
           Publish job <ArrowUpRight />

@@ -465,6 +465,25 @@ test("The live site runs the real hiring flow with nothing simulated", async (t)
   ).json();
   const { posted } = await (await boss.request.get(base + "/api/me")).json();
 
+  // The LinkedIn draft is real. Publishing stays off until LinkedIn is set up.
+  await boss.goto(base + "/talent/#company?tab=linkedin");
+  await boss.reload();
+  await boss.getByText(/Publishing needs LinkedIn app credentials/).waitFor();
+  assert.match(
+    await boss.getByLabel("Post text", { exact: true }).inputValue(),
+    /Platform Engineer at Lab/,
+  );
+  assert.ok(
+    await boss.getByRole("button", { name: "Connect LinkedIn" }).isDisabled(),
+  );
+  assert.equal(
+    (await send(boss, "linkedin/post", { ref: posted[0].shareKey })).status(),
+    503,
+  );
+  assert.doesNotMatch(await text(boss), fake);
+  if (process.env.SHOTS)
+    await boss.screenshot({ path: process.env.SHOTS + "/linkedin.png" });
+
   const seeker = await visitor("seeker");
   await seeker.goto(base + "/#job?ref=" + posted[0].shareKey);
   await seeker.getByText("Platform Engineer").first().waitFor();
@@ -581,6 +600,13 @@ test("Each site has its own address with one sign-in", async (t) => {
   await page.goto("about:blank");
   await page.goto(talent + "/#job?ref=" + "0".repeat(24));
   await page.waitForURL(jobs + "/#job?ref=" + "0".repeat(24));
+
+  // Links in LinkedIn posts open the job site from either address.
+  for (const site of [jobs, talent]) {
+    await page.goto("about:blank");
+    await page.goto(site + "/j/" + "0".repeat(24));
+    assert.equal(page.url(), jobs + "/#job?ref=" + "0".repeat(24));
+  }
 
   // A sign-in on Talent also covers the job site, where the plan is chosen.
   // The older cookie for one address only must not win over the new one.

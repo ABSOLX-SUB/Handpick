@@ -52,7 +52,7 @@ const tools = [
     icon: BriefcaseBusiness,
     label: "Post jobs",
     title: "Track every role in one place.",
-    text: "Publish a job, share its link and follow applications as they arrive. Open a role to review resumes or see how many applicants made your shortlist.",
+    text: "Publish a job and Handpick drafts a LinkedIn post with the application link, ready to edit and copy. Follow applications and shortlists by role.",
     link: "Explore job posts",
   },
 ];
