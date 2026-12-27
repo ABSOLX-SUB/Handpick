@@ -1,6 +1,7 @@
 import { leverBoards, leverListings, saveDetail } from "./job-details.js";
 import { claimImport, eveningWindow, migrateSchedule } from "./job-schedule.js";
 import { remoteListings } from "./remote-jobs.js";
+import { itProListings } from "./itpro-jobs.js";
 import { countries, marketName } from "./regions.js";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -93,7 +94,7 @@ export function normalize(post, board, code) {
   const { id, company, location: l } = post;
   if (
     !Object.hasOwn(sources, board) ||
-    (!sources[board].includes(code) && l?.remote !== true) ||
+    (!marketName(code) && l?.remote !== true) ||
     String(l?.country || "").toLowerCase() !== code ||
     !/^\d{8,24}$/.test(id) ||
     !tidy(post.name) ||
@@ -131,7 +132,7 @@ export function normalize(post, board, code) {
   const url = "https://jobs.smartrecruiters.com/" + board + "/" + id;
   return [
     board + ":" + id,
-    board + ":" + (sources[board].includes(code) ? code : "remote"),
+    board + ":" + (sources[board].includes(code) ? code : l.remote ? "remote" : "global"),
     code || null,
     url,
     tidy(post.name),
@@ -191,7 +192,7 @@ export async function fetchBoard(board, signal, request = fetch) {
     for (const j of page.content) {
       ids.add(j.id);
       const code = String(j.location?.country || "").toLowerCase();
-      if (!markets.includes(code) && j.location?.remote !== true) continue;
+      if (!marketName(code) && j.location?.remote !== true) continue;
       rows.push({ row: normalize(j, board, code) });
     }
     offset += page.content.length;
@@ -258,7 +259,7 @@ ON CONFLICT(sourceKey) DO UPDATE SET feed=excluded.feed,country=excluded.country
     throw err;
   }
 }
-// A full board traversal covers local jobs and remote jobs in every other country.
+// A full board traversal covers the primary markets and all other countries.
 function pendingFeeds(db, since) {
   const checked = new Set(
     db
@@ -270,9 +271,10 @@ function pendingFeeds(db, since) {
   for (const board of [
     ...Object.keys(leverBoards),
     "Jobicy",
+    "ITPro",
     ...Object.keys(sources),
   ]) {
-    const groups = board === "Jobicy" ? ["remote"] : [...markets, "remote"];
+    const groups = board === "Jobicy" ? ["remote"] : board === "ITPro" ? ["lk"] : [...markets, "remote", "global"];
     const codes = groups.filter((code) => !checked.has(board + ":" + code));
     if (codes.length) pending.push({ board, codes });
   }
@@ -286,6 +288,7 @@ export async function syncJobs(
     smart = fetchBoard,
     lever = leverListings,
     remote = remoteListings,
+    itPro = itProListings,
     retrySince,
   } = {},
 ) {
@@ -323,12 +326,13 @@ export async function syncJobs(
       if (expired()) break;
       const { board, codes } = task;
       try {
+        const provider = Object.hasOwn(leverBoards, board) ? lever : smart;
         const entries =
           board === "Jobicy"
             ? await remote(stop.signal)
-            : Object.hasOwn(leverBoards, board)
-              ? await lever(board, stop.signal)
-              : await smart(board, stop.signal);
+            : board === "ITPro"
+              ? await itPro(stop.signal)
+              : await provider(board, stop.signal);
         for (const code of codes) {
           const feed = board + ":" + code;
           const details = entries.filter((e) => e.row[1] === feed);

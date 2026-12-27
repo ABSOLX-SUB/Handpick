@@ -2,6 +2,11 @@
 .fm {
   display: none;
 }
+@media (prefers-reduced-motion: reduce) {
+  .fm-ai {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .fm {
     display: block;
@@ -34,7 +39,7 @@
     }
   }
 
-  /* A page leaves the laptop and arcs up to the upload card. */
+  /* The profile icon moves from the laptop to the skills card. */
   .fm-fly {
     position: absolute;
     left: 13cqw;

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, ArrowUpRight, Check, X, ChevronRight } from "lucide-react";
+import { Search, Check, X } from "lucide-react";
 import {
   itSpecialties,
   quickRoles,
@@ -102,7 +102,7 @@ function Directory({ selected, initialQuery, choose, close, Modal }) {
                   {title}
                   <small>{specialty}</small>
                 </span>
-                {current ? <Check size={17} /> : <ChevronRight size={16} />}
+                {current && <Check size={17} />}
               </button>
             );
           })}
@@ -154,7 +154,7 @@ export function ITRolePicker({ value, onSelect, Modal }) {
           aria-haspopup="dialog"
           onClick={() => open("all")}
         >
-          Browse all {roleCount} roles <ArrowUpRight size={15} />
+          Browse all {roleCount} roles
         </button>
       </div>
       <div className="it-search">
@@ -204,7 +204,7 @@ export function ITRolePicker({ value, onSelect, Modal }) {
             "No matching titles. You can continue with your own."
           ) : matches.length > options.length ? (
             <button type="button" onClick={() => open("matches")}>
-              See all {matches.length} matches <ChevronRight size={14} />
+              See all {matches.length} matches
             </button>
           ) : null}
         </div>

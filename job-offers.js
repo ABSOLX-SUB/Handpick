@@ -1,4 +1,7 @@
 import { countryOf } from "./regions.js";
+import { careerOf } from "./career.js";
+import { JOB_LIFETIME } from "./import-jobs.js";
+import { isITJob } from "./job-search.js";
 
 export const noticeVersion = "2026-12-21";
 export function setupOffers(db) {
@@ -58,6 +61,112 @@ export function jobOffers(db, user) {
   return matchingJobs(db, user);
 }
 
+// A private search on save or on demand. It never enrolls the user in alerts.
+export function profileJobs(db, user) {
+  if (!user.role) return [];
+  const prefs = careerOf(user);
+  const role = terms(user.role);
+  const skills = terms(user.skills);
+  const keywords = [...new Set([...role, ...skills])].slice(0, 48);
+  if (!keywords.length) return [];
+  const region = countryOf(user.location);
+  const city = user.location?.split(",")[0].trim().toLowerCase();
+  const technical = isITJob(user.role, "");
+  // Start with the FTS hits. Scanning every active job first is costly on
+  // the international board, especially for searches with several skills.
+  const candidates = db
+    .prepare(
+      `SELECT j.* FROM openings CROSS JOIN jobs j ON j.id=openings.rowid
+    WHERE openings MATCH ? AND j.active=1 AND j.created>?
+      AND (j.owner IS NULL OR j.owner<>?)
+      AND NOT EXISTS(SELECT 1 FROM actions a WHERE a.uid=? AND a.job=j.id AND a.kind='apply')
+    ORDER BY bm25(openings,4,0,0,0,1,0) * CASE WHEN j.country=? THEN 1.5 ELSE 1 END, j.created DESC LIMIT 800`,
+    )
+    .all(
+      "{title skills} : (" +
+        keywords.map((k) => '"' + k + '"').join(" OR ") +
+        ")",
+      Date.now() - JOB_LIFETIME,
+      user.id,
+      user.id,
+      region,
+    );
+  const results = [];
+  const broad = new Set([
+    "manager",
+    "officer",
+    "assistant",
+    "specialist",
+    "analyst",
+    "engineer",
+    "executive",
+    "associate",
+    "director",
+    "intern",
+    "team",
+    "support",
+    "coordinator",
+    "developer",
+    "hotel",
+    "hospitality",
+    "communication",
+    "management",
+    "leadership",
+    "teamwork",
+    "business",
+  ]);
+  const focus = role.filter((t) => !broad.has(t));
+  for (const j of candidates) {
+    if (technical && !isITJob(j.title, j.skills)) continue;
+    const title = new Set(terms(j.title));
+    const tags = new Set([
+      ...title,
+      ...terms(j.skills?.split(" · ").slice(0, 2).join(" ")),
+    ]);
+    const roleHits = role.filter((t) => title.has(t));
+    const skillHits = skills.filter((t) => tags.has(t) && !broad.has(t));
+    const whole = role.length && roleHits.length === role.length;
+    const relevant =
+      whole || (focus.length > 0 && focus.every((t) => title.has(t)));
+    // A shared industry or an isolated generic tag isn't evidence of a fit.
+    if (
+      !relevant &&
+      skillHits.length < 2 &&
+      !skillHits.some((t) => title.has(t))
+    )
+      continue;
+    const reasons = [
+      whole ? "Target role" : relevant ? "Related role" : "",
+      ...skillHits.slice(0, 2),
+    ];
+    let score =
+      (whole ? 14 : relevant ? 6 : 0) + Math.min(4, skillHits.length) * 2;
+    if (city && j.location?.toLowerCase().split(",")[0].trim() === city) {
+      score += 5;
+      reasons.push("Your location");
+    } else if (region && j.country === region) {
+      score += 3;
+      reasons.push("Your country");
+    } else if (j.mode === "Remote" && j.location === "Worldwide") {
+      score += 2;
+      reasons.push("Worldwide");
+    }
+    if (prefs.modes?.includes(j.mode)) {
+      score += 3;
+      reasons.push(j.mode);
+    }
+    if (prefs.types?.includes(j.type)) {
+      score += 2;
+      reasons.push(j.type);
+    }
+    results.push({ job: j, score, reasons: reasons.filter(Boolean) });
+  }
+  return results
+    .sort((a, b) => b.score - a.score || b.job.created - a.job.created)
+    .slice(0, 24)
+    .map(({ job, reasons }) => ({ ...job, reasons }));
+}
+
 // Each channel checks its own opt-in before requesting matches.
 export function matchingJobs(db, user, since = null) {
   const keywords = [
@@ -72,7 +181,7 @@ export function matchingJobs(db, user, since = null) {
   return db
     .prepare(
       `
- SELECT j.* FROM openings JOIN jobs j ON j.id=openings.rowid
+ SELECT j.* FROM openings CROSS JOIN jobs j ON j.id=openings.rowid
  WHERE openings MATCH ? AND j.active=1 AND (j.owner IS NULL OR j.owner<>?)
  AND NOT EXISTS(SELECT 1 FROM actions a WHERE a.uid=? AND a.job=j.id AND a.kind='apply')
  ${since === null ? "" : "AND j.created >= ? AND j.shareKey IS NOT NULL AND NOT EXISTS (SELECT 1 FROM alert_jobs sent WHERE sent.uid=? AND sent.job=j.id)"}

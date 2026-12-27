@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  ArrowRight,
   Check,
   CreditCard,
   FileText,
@@ -77,7 +76,7 @@ export function ResumePayment({
               className="btn primary fullbtn"
               onClick={signIn}
             >
-              Sign in to continue <ArrowRight />
+              Sign in to continue
             </button>
           </>
         ) : needsProfile ? (
@@ -113,7 +112,7 @@ export function ResumePayment({
               ))}
             </div>
             <button className="btn primary fullbtn" disabled={busy}>
-              Save private profile &amp; continue <ArrowRight />
+              Save private profile &amp; continue
             </button>
           </form>
         ) : (
@@ -122,8 +121,7 @@ export function ResumePayment({
               ? "Processing…"
               : info.demo
                 ? "Simulate payment"
-                : "Continue to Stripe"}{" "}
-            <ArrowRight />
+                : "Continue to Stripe"}
           </button>
         ))}
       <button className="rp-back" onClick={close} disabled={busy}>

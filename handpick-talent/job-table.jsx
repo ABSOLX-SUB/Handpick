@@ -1,11 +1,6 @@
 import React, { useState } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
-  Download,
+  Ellipsis,
   Search,
   Sparkles,
 } from "lucide-react";
@@ -170,7 +165,6 @@ export default function JobTable({
           disabled={!rows.length}
           onClick={() => saveReport(rows)}
         >
-          <Download size={16} />
           Export
         </button>
       </div>
@@ -181,11 +175,6 @@ export default function JobTable({
               <tr>
                 {columns.map(([key, label]) => {
                   const active = sort?.key === key;
-                  const Icon = active
-                    ? sort.order === 1
-                      ? ArrowUp
-                      : ArrowDown
-                    : ArrowUpDown;
                   return (
                     <th
                       key={key}
@@ -199,7 +188,8 @@ export default function JobTable({
                       }
                     >
                       <button onClick={() => sortBy(key)}>
-                        {label} <Icon size={13} />
+                        {label}
+                        {active && <span>{sort.order === 1 ? "Asc" : "Desc"}</span>}
                       </button>
                     </th>
                   );
@@ -272,7 +262,7 @@ export default function JobTable({
                           aria-label={"Manage " + job.title}
                           onClick={() => open({ job })}
                         >
-                          <ChevronRight size={18} />
+                          <Ellipsis size={18} />
                         </button>
                       </div>
                     </td>
@@ -292,14 +282,14 @@ export default function JobTable({
                 disabled={!current}
                 onClick={() => setPage(current - 1)}
               >
-                <ChevronLeft size={16} />
+                Prev
               </button>
               <button
                 aria-label="Next jobs"
                 disabled={current + 1 === pages}
                 onClick={() => setPage(current + 1)}
               >
-                <ChevronRight size={16} />
+                Next
               </button>
             </div>
           )}

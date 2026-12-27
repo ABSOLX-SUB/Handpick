@@ -1,3 +1,5 @@
+import { jobForReader } from "./job-preview.js";
+
 export function installReviews({
   app,
   db,
@@ -61,10 +63,10 @@ SELECT c.company,e.sourceKey,coalesce(e.openings,0) openings,r.score,coalesce(r.
       "SELECT location,count(*) n FROM jobs WHERE company=? COLLATE NOCASE AND active=1 GROUP BY location ORDER BY n DESC LIMIT 5",
       name,
     );
-    const jobs = all(
+    const jobs = uid ? all(
       "SELECT * FROM jobs WHERE company=? COLLATE NOCASE AND active=1 ORDER BY created DESC LIMIT 6",
       name,
-    );
+    ).map(job => jobForReader(job,req.user)) : [];
     const reviews = all(
       "SELECT id,balance,pay,growth,management,rating,title,role,employment,pros,cons,advice,recommend,updated,uid=? mine,exists(SELECT 1 FROM review_flags WHERE review=reviews.id AND uid=?) flagged FROM reviews WHERE company=? ORDER BY mine DESC,updated DESC",
       uid,

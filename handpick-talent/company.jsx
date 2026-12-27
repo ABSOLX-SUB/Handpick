@@ -1,16 +1,14 @@
 import { JobLink } from "../job-links.jsx";
+import {CareerSections} from "../digital-resume.jsx";
 import Review from "./cv-review.jsx";
 import React, { useState, useEffect } from "react";
 import {
-  ArrowRight,
-  ArrowUpRight,
   Bookmark,
   BriefcaseBusiness,
   Mail,
   Send,
   Sparkles,
   Users,
-  Download,
 } from "lucide-react";
 import { candidates, roles, initial, demoCompany } from "../company-sample.js";
 import "../company.css";
@@ -265,7 +263,6 @@ export default function Company({ c, api, Modal }) {
                     <small>{label}</small>
                     <b>{value}</b>
                   </span>
-                  <ArrowUpRight size={16} />
                 </button>
               ))}
             </div>
@@ -275,7 +272,7 @@ export default function Company({ c, api, Modal }) {
                 <div className="panelhead">
                   <h3>Discover talent</h3>
                   <button onClick={() => change("talent")}>
-                    View all <ArrowRight size={16} />
+                    View all
                   </button>
                 </div>
                 <TalentSearch
@@ -289,7 +286,6 @@ export default function Company({ c, api, Modal }) {
                     onClick={() => change("talent", active[0].id, true)}
                   >
                     <Sparkles size={15} /> Find best fit for {active[0].title}
-                    <ArrowRight size={15} />
                   </button>
                 )}
                 {people.slice(0, 4).map((p) => personRow(p))}
@@ -305,7 +301,7 @@ export default function Company({ c, api, Modal }) {
                 <div className="panelhead">
                   <h3>Applicants</h3>
                   <button onClick={() => change("applicants")}>
-                    View all <ArrowRight size={16} />
+                    View all
                   </button>
                 </div>
                 <div className="work-review">
@@ -315,7 +311,7 @@ export default function Company({ c, api, Modal }) {
                     <small>Check how each CV matches the role.</small>
                   </div>
                   <button className="btn" onClick={() => change("ai")}>
-                    Compare resumes <ArrowRight size={15} />
+                    Compare resumes
                   </button>
                 </div>
                 {applicants.slice(0, 5).map((p) => personRow(p))}
@@ -482,6 +478,7 @@ export default function Company({ c, api, Modal }) {
                 )}
                 {live && (
                   <>
+                    <CareerSections person={person}/>
                     <LinkedInLink value={person.linkedin} />
                     <a className="email" href={"mailto:" + person.email}>
                       {person.email}
@@ -491,7 +488,6 @@ export default function Company({ c, api, Modal }) {
                         className="row download"
                         href={"/api/file/" + person.id}
                       >
-                        <Download size={18} />
                         Resume PDF
                       </a>
                     )}
@@ -506,7 +502,7 @@ export default function Company({ c, api, Modal }) {
                       c.go("company?tab=interviews&mode=call");
                     }}
                   >
-                    Schedule interview <ArrowUpRight size={16} />
+                    Schedule interview
                   </button>
                 )}
                 {live && !person.visible ? (
@@ -592,7 +588,7 @@ export default function Company({ c, api, Modal }) {
                   className="btn fullbtn"
                   onClick={() => change("applicants", job.id)}
                 >
-                  Review applicants <ArrowRight />
+                  Review applicants
                 </button>
                 {!!job.active && (
                   <button

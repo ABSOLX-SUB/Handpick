@@ -193,6 +193,8 @@ test(
     await p.goto(base);
     assert.doesNotMatch(await p.locator("header").innerText(), /Find talent/i);
     await click(p, "IT jobs");
+    await wait(p, "Log in to see more jobs");
+    await click(p, "Job seeker demo");
     await p.waitForURL(base + "#jobs?q=IT");
     await p.locator(".jobs.inner .jobtitle").first().waitFor();
     await wait(p, "Frontend Engineer");
@@ -205,7 +207,9 @@ test(
       await p.locator(".jobgrid").innerText(),
       /Marketing Manager|Sales Executive|Content Writer/,
     );
+    await post(p, "logout", {});
     await p.goto(base);
+    await p.reload();
     await p.locator('footer a[href="/talent/"]').click();
     await p.waitForURL(base + "talent/");
     await p.locator(".ht-hero").waitFor();
@@ -346,7 +350,7 @@ test(
       location: "Galle, Sri Lanka",
     });
     assert.equal(company.status(), 200);
-    await domestic.goto(base + "#pricing");
+    await domestic.goto(base + "#talent");
     await wait(domestic, "$100");
     assert.doesNotMatch(await domestic.locator("body").innerText(), /\$250/);
     await click(domestic, "Start free trial");
@@ -354,6 +358,203 @@ test(
     await subscribe(domestic, 100);
     await wait(domestic, "Company dashboard");
     await domestic.close();
+  },
+);
+test("Connect with us returns a new private profile to the full job", { timeout: 25000 }, async (t) => {
+  const { base, b, post } = await startMarket(t, 4289);
+  const owner = await b.newPage();
+  await post(owner, "demo", { recruiter: true });
+  await post(owner, "recruiter", {
+    name: "Recruiter", title: "Owner", company: "Studio", location: "Colombo, Sri Lanka",
+  });
+  await post(owner, "checkout", { plan: "pro", monthlyUSD: 100 });
+  const description = "Build mobile apps. Help maintain our design system. Test release builds.";
+  const { id, shareKey } = await (await post(owner, "jobs", {
+    title: "Mobile Engineer", company: "Studio", location: "Colombo, Sri Lanka",
+    mode: "Hybrid", type: "Full-time", salary: "LKR 150000", skills: "React Native", description,
+  })).json();
+  const page = await b.newPage({ timezoneId: "Asia/Colombo", viewport: { width: 375, height: 812 } });
+  page.setDefaultTimeout(6500);
+  const read = async (path) => (await page.request.get(base + "api/" + path)).json();
+  const preview = description.slice(0, Math.floor(description.length * 0.75)).trimEnd();
+  const url = base + "#job?ref=" + shareKey;
+  await page.goto(url);
+  await wait(page, "Connect with us");
+  assert.equal(await page.locator(".description-preview").innerText(), preview);
+  assert.doesNotMatch(await page.locator(".public-opening").innerText(), /75%|Test release builds/);
+  await click(page, "Connect with us");
+  await click(page, "Job seeker demo");
+  await page.locator(".candidate-form").waitFor();
+  await post(page, "jobs/" + id + "/save", {});
+  for (const job of [
+    await read("openings/" + shareKey),
+    await read("job/" + id),
+    (await read("company?name=Studio")).jobs[0],
+    (await read("jobs?region=lk")).jobs.find((j) => j.id === id),
+    (await read("me")).activity.find((j) => j.id === id),
+  ]) {
+    assert.equal(job.description, preview);
+    assert.equal(job.descriptionLimited, true);
+  }
+  await page.locator("[name=role]").fill("Mobile Engineer");
+  await page.locator("[name=location]").fill("Colombo, Sri Lanka");
+  await page.locator("[name=skills]").fill("React Native");
+  await click(page, "Save profile");
+  await page.waitForURL(url);
+  await wait(page, description);
+  assert.equal(await page.locator(".description-preview, .unlock-description").count(), 0);
+  assert.ok(!(await read("me")).user.visible);
+  assert.equal((await read("job/" + id)).description, description);
+});
+
+test(
+  "joining without a CV, regional job rows, live counts and guest sign-in boundaries",
+  { timeout: 35000 },
+  async (t) => {
+    const { base, b, post } = await startMarket(t, 4191);
+    const page = await b.newPage({ timezoneId: "Asia/Colombo" });
+    page.setDefaultTimeout(6500);
+    await page.goto(base);
+    await click(page, "See latest jobs");
+    await wait(page, "Customer Success Specialist");
+    assert.equal(await page.locator(".latest-preview .job").count(), 1);
+    assert.match(await page.locator(".latest-preview .job").innerText(), /Sri Lanka/);
+    const api = (path) => page.request.get(base + "api/" + path);
+    for (const path of [
+      "jobs?offset=12", "jobs?q=engineer", "jobs?region=lk&mode=Remote",
+      "jobs?company=Orbit", "job/1", "job/1/details", "profile/jobs",
+    ]) assert.equal((await api(path)).status(), 401);
+    const recruiter = await b.newPage();
+    await post(recruiter, "demo", { recruiter: true });
+    await post(recruiter, "recruiter", {
+      name: "Recruiter", title: "Owner", company: "Studio", location: "Colombo, Sri Lanka",
+    });
+    await post(recruiter, "checkout", { plan: "pro", monthlyUSD: 100 });
+    for (let n = 1; n <= 32; n++) {
+      const job = await post(recruiter, "jobs", {
+        title: "Developer " + n, location: "Colombo, Sri Lanka", mode: "Hybrid",
+        company: n===32 ? "Studio" : n===31 ? "STUDIO (Pvt) Ltd" : "Studio "+n, type: "Full-time", salary: "LKR 150000",
+        description: "Build an app.", skills: "SQL",
+      });
+      assert.equal(job.status(), 200);
+    }
+    const latest = await (await api("jobs?region=lk")).json();
+    assert.deepEqual(latest.jobs.map((j) => j.title), ["Developer 32", ...Array.from({ length: 29 }, (_, i) => "Developer " + (30 - i))]);
+    assert.equal(latest.total, 33);
+    assert.ok(latest.worldwideTotal > latest.total);
+    assert.equal((await api("jobs?preview=1&region=lk&offset=12")).status(), 401);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.reload();
+    await wait(page, "Developer 32");
+    assert.equal(await page.locator(".job-lane").count(), 5);
+    assert.equal(await page.locator(".job-lane .job").count(), 30);
+    assert.match(await page.locator(".more-jobs small").innerText(), /33 jobs in Sri Lanka/);
+    assert.equal(await page.locator(".lane-controls").count(), 0);
+    await page.locator(".job-lane").evaluateAll(rows=>rows.forEach(row=>row.scrollLeft=row.dir==="rtl"?-100:100));
+    const positions = await page.locator(".job-lane").evaluateAll((rows) => rows.map((row) => row.scrollLeft));
+    assert.ok(positions[0] < 0 && positions[1] > 0);
+    await page.locator(".job-lane .jobtitle").first().click();
+    await page.locator("dialog").getByText("Developer 32", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.deepEqual((await (await api("company?name=Studio")).json()).jobs, []);
+    await recruiter.close();
+    await page.goto(base+"#about");
+    await page.locator(".story-hero a").click();
+    await page.waitForURL(base+"#how-it-works");
+    await page.locator(".story-block summary").first().click();
+    await page.locator("details[open] p").waitFor();
+    await page.locator(".story-cta a").click();
+    await page.getByLabel("Search countries").fill("Sri Lanka");
+    await page.locator(".country-links").getByText("33 jobs").click();
+    await page.waitForURL(base+"#jobs?region=lk");
+    await page.goto(base);
+    const country = page.getByLabel("Country for latest jobs");
+    await country.selectOption("ca");
+    await wait(page, "Backend Engineer");
+    await page.reload();
+    await wait(page, "Backend Engineer");
+    assert.equal(await country.inputValue(), "ca");
+    await page.locator(".more-jobs .btn").click();
+    await wait(page, "Create your free profile");
+    // This account has a company profile but no candidate profile.
+    await click(page, "Recruiter demo");
+    await page.locator(".candidate-form").waitFor();
+    await page.locator("[name=role]").fill("Backend Engineer");
+    await page.locator("[name=skills]").fill("Node.js, SQL");
+    await page.locator("[name=location]").fill("Toronto, Canada");
+    await click(page, "Save profile");
+    await page.waitForURL(base + "#jobs?region=ca");
+    await wait(page, "Backend Engineer");
+    assert.ok((await (await api("jobs")).json()).jobs.length > 3);
+    await page.locator(".regions button[aria-pressed=true]").filter({ hasText: "Canada" }).waitFor();
+    await click(page, "Remote only");
+    await click(page, "USA");
+    assert.match(page.url(), /region=us/);
+    assert.match(page.url(), /mode=Remote/);
+    await click(page, "Work from anywhere");
+    await wait(page, "See all remote jobs");
+    await wait(page, "Frontend Engineer");
+    assert.equal(
+      await page.locator(".jobtitle").filter({ hasText: "Product Designer" }).count(),
+      0,
+    );
+    await page.goto(base);
+    await page.locator(".more-jobs .btn").click();
+    await page.waitForURL(base + "#jobs?region=ca");
+    assert.equal(await page.locator(".candidate-form").count(),0);
+    await page.goto(base);
+    await page.locator('.popular a').filter({ hasText: "Canada" }).click();
+    await page.waitForURL(base + "#jobs?region=ca");
+    await page.goto(base);
+    await page.locator('input[name=q]').fill("Engineer");
+    await page.locator('input[name=location]').fill("Remote");
+    await click(page, "Search jobs");
+    await page.waitForURL(base + "#jobs?q=Engineer&mode=Remote");
+    await wait(page, "Frontend Engineer");
+    await page.close();
+
+    const seeker = await b.newPage({ timezoneId: "Asia/Colombo" });
+    seeker.setDefaultTimeout(6500);
+    await seeker.goto(base + "#jobs?mode=Remote");
+    await wait(seeker, "Log in to see all jobs");
+    assert.equal(await seeker.locator(".remote-filter").count(), 0);
+    await seeker.goto(base);
+    assert.doesNotMatch(await seeker.locator("body").innerText(), /upload|resume\.pdf/i);
+    await click(seeker, "Join with us");
+    await wait(seeker, "Join Handpick for free");
+    assert.doesNotMatch(await seeker.locator("dialog").innerText(), /upload|resume|\bCV\b/i);
+    await click(seeker, "Job seeker demo");
+    await seeker.waitForURL(base + "#profile");
+    await wait(seeker, "Create your free profile");
+    assert.equal(await seeker.locator("input[name=visible]").isChecked(), false);
+    assert.equal(await seeker.locator("input[name=emailAlerts]").isChecked(), false);
+    await seeker.locator("#profile-cv").waitFor();
+    await seeker.locator("[name=stage]").selectOption("Mid-level");
+    await seeker.getByRole("button",{name:"Hybrid",exact:true}).click();
+    await seeker.locator("[name=projects]").fill("Edited a handbook.");
+    await seeker.locator("input[name=role]").fill("Writer");
+    await seeker.locator("[name=skills]").fill("Editing");
+    await seeker.locator("[name=location]").fill("Toronto, Canada");
+    await click(seeker, "Save profile");
+    await wait(seeker, "Profile saved.");
+    await wait(seeker, "Jobs for you");
+    await click(seeker,"View digital resume");
+    await seeker.locator("dialog").getByText("Edited a handbook.").waitFor();
+    await seeker.keyboard.press("Escape");
+    const me = await (await seeker.request.get(base + "api/me")).json();
+    assert.ok(!me.user.hasFile);
+    assert.ok(!me.user.visible);
+    assert.equal(me.user.role, "Writer");
+    assert.equal(me.user.skills, "Editing");
+    assert.equal(me.user.location, "Toronto, Canada");
+    assert.deepEqual(JSON.parse(me.user.career).modes,["Hybrid"]);
+    assert.equal(me.offers.enabled,false);
+    await seeker.goto(base);
+    await wait(seeker, "Backend Engineer");
+    await seeker.locator(".hero").getByText("Edit my profile", { exact: true }).click();
+    await seeker.locator("#profile-cv").waitFor();
+    assert.equal(await seeker.locator("[name=skills]").inputValue(), "Editing");
+    await seeker.close();
   },
 );
 test(
@@ -382,7 +583,7 @@ test(
     const get = async (p, s) => p.request.get(base + "api/" + s);
     const json = async (p, s) => (await get(p, s)).json();
     await p.goto(base + "#pricing");
-    await wait(p, "Sign in");
+    await p.locator(".hero").waitFor();
     assert.equal(await p.locator('a[href="#pricing"]').count(), 0);
     assert.doesNotMatch(
       await p.locator("body").innerText(),
@@ -391,12 +592,13 @@ test(
     await p.goto(base);
     assert.match(
       await p.locator(".hero h1").innerText(),
-      /Handpick a job\s+that fits your life/,
+      /Let companies\s+Handpick you\./,
     );
     assert.match(
       await p.locator(".hero p").innerText(),
-      /local and remote jobs for free/,
+      /AI can make it easier to apply.*recruiters worldwide/,
     );
+    assert.doesNotMatch(await p.locator(".hero").innerText(), /How it works/);
     assert.doesNotMatch(
       await p.locator(".hero").innerText(),
       /next hire|Hiring\?/,
@@ -404,31 +606,10 @@ test(
     await click(p, "Explore companies");
     await p.waitForURL(base + "#companies");
     await p.goto(base);
-    await p.locator(".popular").getByText("Canada", { exact: true }).click();
-    await p
-      .locator(".regions button[aria-pressed=true]")
-      .filter({ hasText: "Canada" })
-      .waitFor();
-    await click(p, "Remote only");
-    await click(p, "USA");
-    assert.match(p.url(), /region=us/);
-    assert.match(p.url(), /mode=Remote/);
-    await click(p, "Work from anywhere");
-    await wait(p, "See all remote jobs");
-    await wait(p, "Frontend Engineer");
-    assert.equal(
-      await p
-        .locator(".jobtitle")
-        .filter({ hasText: "Product Designer" })
-        .count(),
-      0,
-    );
-    await p.goto(base);
     assert.equal((await get(p, "talent")).status(), 401);
     assert.equal((await get(p, "offers")).status(), 401);
-    await fill(p, { q: "Engineer", location: "Remote" });
-    await click(p, "Search jobs");
-    await wait(p, "Frontend Engineer");
+    await p.getByLabel("Country for latest jobs").selectOption("ca");
+    await wait(p, "Backend Engineer");
     await p.locator(".job .icon").first().click();
     await click(p, "Job seeker demo");
     await wait(p, "Job seeker");
@@ -447,10 +628,11 @@ test(
     });
     await click(p, "Save profile");
     await wait(p, "Job saved in your account.");
-    assert.ok(await p.locator('a[href="#pricing"]').count());
+    assert.equal(await p.locator('a[href="#pricing"]').count(),0);
     assert.equal((await get(p, "talent")).status(), 403);
     await click(p, "Resume builder");
     await p.getByRole("button", { name: "Use Atlas template" }).waitFor();
+    assert.doesNotMatch(await p.locator(".rs-studio").innerText(),/\$2\b/);
     assert.equal(await p.locator(".builder form").count(), 0);
     await click(p, "Trending skills");
     await wait(p, "Skills to build and demonstrate");
@@ -841,8 +1023,12 @@ test(
     await visitor.goto(url);
     await wait(visitor, "Sign in to apply");
     await wait(visitor, "Lead Architect");
-    await wait(visitor, "Design spaces");
+    await visitor.locator(".unlock-description").waitFor();
+    assert.doesNotMatch(await visitor.locator(".public-opening").innerText(), /Design spaces/);
     const shared = await json(visitor, "openings/" + posted.shareKey);
+    assert.equal(shared.description, "Design sp");
+    assert.equal(shared.descriptionLimited, true);
+    assert.equal((await json(r, "openings/" + posted.shareKey)).description, "Design spaces");
     assert.ok(!("linkedinDraft" in shared));
     assert.equal((await post(visitor, "jobs/" + job + "/linkedin-draft", { body: "Edit" })).status(), 401);
     assert.ok(
@@ -852,6 +1038,11 @@ test(
     await click(visitor, "Sign in to apply");
     await wait(visitor, "Job seeker demo");
     await visitor.keyboard.press("Escape");
+    await click(visitor, "Connect with us");
+    await click(visitor, "Job seeker demo");
+    await wait(visitor, "Design spaces");
+    assert.equal(await visitor.locator(".unlock-description").count(), 0);
+    await visitor.context().clearCookies();
     assert.equal((await post(p, "match", { job })).status(), 403);
     assert.equal((await post(r, "match", { job: 9999 })).status(), 403);
     const directory = async () =>
@@ -1012,7 +1203,7 @@ test(
     await compose.getByText("Simulate send").click();
     await p.locator(".winner .compact").getByText("Simulate send").click();
     await click(p, "Invitations");
-    await wait(p, "Email activity");
+    await p.locator(".email-history").getByRole("heading", { name: "Email activity" }).waitFor();
     assert.equal(await p.locator(".email-history .dashline").count(), 2);
     await p.locator(".mailbox-button").click();
     await click(p, "Disconnect");
@@ -1120,7 +1311,7 @@ test(
     for (const route of [
       "home",
       "jobs",
-      "pricing",
+      "how-it-works",
       "account",
       "profile",
       "builder",
@@ -1236,7 +1427,9 @@ test("Country preference favors the profile and falls back to the device", async
   assert.equal(preferCountry("Kandy", "Asia/Dubai"), "lk");
   assert.equal(preferCountry("", "Asia/Colombo"), "lk");
   assert.equal(preferCountry("Dubai, UAE", "Asia/Colombo"), "ae");
-  assert.equal(preferCountry("", "Europe/London"), "");
+  assert.equal(preferCountry("", "Europe/London"), "gb");
+  assert.equal(preferCountry("", "UTC"), "");
+  assert.equal(preferCountry("Lyon, France", "Asia/Colombo"), "fr");
 });
 test("Employer sections render plain text and discard untrusted markup", async () => {
   const { employerDetails, leverDetails } = await import("./job-details.js");

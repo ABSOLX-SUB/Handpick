@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
-  ArrowUpRight,
   Check,
   Link2,
   Mail,
@@ -9,6 +7,7 @@ import {
 } from "lucide-react";
 import { roles } from "./company-sample.js";
 import { currencies } from "./talent.js";
+import { jobForReader } from "./job-preview.js";
 
 // Session-only demo jobs have no public database row. Only their public text is
 // included in the fragment. A preview never supplies an ID to an application.
@@ -102,7 +101,7 @@ export function JobLink({ job, compact = false }) {
       <div className="share-head">
         <b>{job.shareKey ? "Share this job" : "Share preview"}</b>
         <a href={url} target="_blank" rel="noopener noreferrer">
-          Open job <ArrowUpRight size={15} />
+          Open job
         </a>
       </div>
       <div className="job-url">
@@ -151,6 +150,8 @@ export function JobLink({ job, compact = false }) {
 async function getOpening(query, api) {
   const params = new URLSearchParams(query);
   const key = params.get("ref") || "";
+  if (!key && /^\d+$/.test(params.get("id")))
+    return api("job/" + params.get("id"));
   if (/^sample-[0-9]+$/.test(key)) {
     const sample = roles.find((r) => "sample-" + r.id === key);
     if (sample) return { ...sample, preview: true };
@@ -184,7 +185,7 @@ export function SharedOpening({ c, query, api, Detail }) {
       .then((item) => {
         if (active) {
           setError("");
-          setJob(item);
+          setJob(item.preview ? jobForReader(item, c.u) : item);
           document.title = item.title + " at " + item.company + " · Handpick";
         }
       })
@@ -198,7 +199,7 @@ export function SharedOpening({ c, query, api, Detail }) {
   return (
     <section className="public-opening">
       <a className="browse-openings" href="#jobs">
-        <ArrowLeft size={17} /> Browse all jobs
+        Browse all jobs
       </a>
       {error ? (
         <article>
@@ -249,7 +250,7 @@ export function SharedOpening({ c, query, api, Detail }) {
           <Detail c={c} j={job} />
           {!!job.mine && (
             <a href="/talent/#company?tab=jobs" className="btn">
-              Manage job posts <ArrowUpRight />
+              Manage job posts
             </a>
           )}
         </article>

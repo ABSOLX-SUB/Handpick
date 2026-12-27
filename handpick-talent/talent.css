@@ -236,9 +236,6 @@ body {
   margin-bottom: 6px;
   color: var(--secondary);
 }
-.work-crumb svg {
-  color: #969eaa;
-}
 .work-title > .btn {
   align-self: flex-end;
 }
@@ -306,14 +303,6 @@ body {
   font-size: 29px;
   letter-spacing: -0.06em;
   margin-top: 5px;
-}
-.work-stats button > svg {
-  margin-left: auto;
-  align-self: flex-start;
-  color: #9aa0aa;
-}
-.work-stats button:hover > svg {
-  color: var(--accent);
 }
 .work-layout .dashpanel {
   padding: 21px;
@@ -503,8 +492,9 @@ body {
   gap: 5px;
   min-height: 38px;
 }
-.hiring-table th button svg {
-  color: #929aa5;
+.hiring-table th button span {
+  color: var(--accent);
+  font-size: 11px;
 }
 .hiring-table th:first-child,
 .hiring-table td:first-child {
@@ -584,8 +574,7 @@ body {
   gap: 6px;
 }
 .job-actions > button,
-.job-actions .copy-job,
-.report-pager button {
+.job-actions .copy-job {
   min-width: 0;
   width: 34px;
   height: 34px;
@@ -629,6 +618,12 @@ body {
   margin-right: auto;
   color: var(--secondary);
 }
+.report-pager button {
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-height: 34px;
+}
 @media (max-width: 1200px) {
   .work-stats {
     gap: 12px;
@@ -636,9 +631,6 @@ body {
   .work-stats button {
     padding: 16px 14px;
     gap: 10px;
-  }
-  .work-stats button > svg {
-    display: none;
   }
   .work-stats i {
     width: 36px;
@@ -686,9 +678,6 @@ body {
 @media (max-width: 790px) {
   .work-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .work-stats button > svg {
-    display: block;
   }
   .work-lower {
     grid-template-columns: 1fr;
@@ -747,9 +736,6 @@ body {
   }
   .work-stats button {
     padding: 13px 10px;
-  }
-  .work-stats button > svg {
-    display: none;
   }
   .work-stats small {
     font-size: 12px;

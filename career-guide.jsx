@@ -1,20 +1,18 @@
 import React, { useState } from "react";
 import {
-  ArrowRight,
-  ArrowUpRight,
   BriefcaseBusiness,
   BookOpen,
   CircleCheck,
   CircleX,
-  ChevronDown,
+  Plus,
   FileText,
   GraduationCap,
   Layers,
   Laptop,
   Globe2,
   Building2,
-  Maximize2,
-  TrendingUp,
+  ZoomIn,
+  ChartColumn,
 } from "lucide-react";
 import { scrollBehavior } from "./motion.jsx";
 import { resumeExamples, exampleDraft } from "./resume-examples.js";
@@ -333,7 +331,7 @@ const topics = {
       "Choose a public dataset and write a short question you can answer with it. After you do the work, describe the result in your own words.",
       "I compared weekday wait times across six bus routes in Excel. I made a chart of the two busiest stops and listed where the data was incomplete.",
     ],
-    icon: TrendingUp,
+    icon: ChartColumn,
     title: "Skills to build and demonstrate",
     intro:
       "These are broad hiring trends from LinkedIn’s 2026 research and the World Economic Forum’s 2025–2030 outlook. Start with the skills your target roles actually ask for.",
@@ -492,7 +490,7 @@ function Compare({ sample, setRole, useExample, Preview, Modal }) {
                   {strong && design.name === "ATS Classic" && (
                     <small>ATS-friendly</small>
                   )}
-                  <Maximize2 size={17} />
+                  <ZoomIn size={17} />
                 </span>
                 <div className="cg-paper" aria-hidden="true">
                   {preview(strong)}
@@ -513,7 +511,7 @@ function Compare({ sample, setRole, useExample, Preview, Modal }) {
           {hasPhoto(style) && " Sample portraits are for preview only."}
         </small>
         <button className="btn" onClick={() => useExample(draft(true))}>
-          Try the strong example <ArrowRight />
+          Try the strong example
         </button>
       </div>
       {expanded !== null && (
@@ -563,7 +561,7 @@ function Advice({ topic, compare }) {
           <details key={heading} open={!i}>
             <summary>
               {heading}
-              <ChevronDown size={18} />
+              <Plus size={18} />
             </summary>
             <p>{copy}</p>
           </details>
@@ -579,7 +577,6 @@ function Advice({ topic, compare }) {
                 rel="noopener noreferrer"
               >
                 {name}
-                <ArrowUpRight size={13} />
               </a>
             ))}
           </div>
@@ -605,14 +602,13 @@ function Advice({ topic, compare }) {
         {topic.action && (
           <a className="btn" href={target}>
             {topic.action[0]}
-            <ArrowRight />
           </a>
         )}
         <button
           className={topic.action ? "rs-link" : "btn"}
           onClick={() => compare(topic.role)}
         >
-          See {topic.role} CV <ArrowRight size={16} />
+          See {topic.role} CV
         </button>
       </aside>
     </div>
@@ -638,7 +634,7 @@ export function CareerGuide({ current, study, useExample, Preview, Modal }) {
               .scrollIntoView({ behavior: scrollBehavior() })
           }
         >
-          Back to builder ↑
+          Back to builder
         </button>
       </div>
       <div className="rs-guides" role="group" aria-label="Choose a guide">

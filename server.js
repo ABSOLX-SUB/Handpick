@@ -3,9 +3,11 @@ import {
   offerChoice,
   chooseOffers,
   jobOffers,
+  profileJobs,
   saveAction,
   noticeVersion,
 } from "./job-offers.js";
+import {validateCareer} from "./career.js";
 import { recruiterRate } from "./recruiter-pricing.js";
 import { installCV } from "./cv-agent.js";
 import { criteria, optional } from "./fit.js";
@@ -21,8 +23,9 @@ import { installSpeech, speechAvailable } from "./speech.js";
 import { installReviews } from "./reviews.js";
 import { jobDetails } from "./job-details.js";
 import { isITJob, jobQuery } from "./job-search.js";
-import { expireJobs, migrateFeed, syncJobs, sources } from "./import-jobs.js";
-import { countries, gulf, regionCode, countryOf } from "./regions.js";
+import { jobForReader, detailsForReader } from "./job-preview.js";
+import { expireJobs, migrateFeed, syncJobs, sources, JOB_LIFETIME } from "./import-jobs.js";
+import { allCountries as countries, gulf, regionCode, countryOf } from "./regions.js";
 import express from "express";
 import helmet from "helmet";
 import cookies from "cookie-parser";
@@ -112,6 +115,7 @@ db.exec(
 );
 for (const [table, columns] of Object.entries({
   users: {
+    career: "TEXT",
     linkedin: "TEXT",
     experience: "TEXT",
     years: "INTEGER",
@@ -345,7 +349,7 @@ app.post("/api/logout", (req, res) => {
   res.json({});
 });
 const profileFields =
-  "u.id,u.name,u.email,u.linkedin,(SELECT version FROM profile_photos WHERE id=u.id) photoVersion,u.location,u.role,u.skills,u.years,u.expected,u.currency,u.experience,u.visible,exists(select 1 from files where id=u.id) hasFile";
+  "u.id,u.name,u.email,u.linkedin,(SELECT version FROM profile_photos WHERE id=u.id) photoVersion,u.location,u.role,u.skills,u.years,u.expected,u.currency,u.experience,u.career,u.visible,exists(select 1 from files where id=u.id) hasFile";
 app.get("/api/me", async (req, res) => {
   const u = req.user;
   const info = {
@@ -391,7 +395,7 @@ app.get("/api/me", async (req, res) => {
     activity: all(
       "SELECT j.*,a.kind FROM actions a JOIN jobs j ON j.id=a.job WHERE uid=? ORDER BY a.rowid DESC",
       id,
-    ),
+    ).map(job => jobForReader(job, u)),
     posted: all(
       `SELECT j.*,d.body AS linkedinDraft FROM jobs j
        LEFT JOIN linkedin_drafts d ON d.job=j.id
@@ -448,9 +452,67 @@ db.function("listed_market", { deterministic: true }, (location, code) =>
 db.function("it_job", { deterministic: true }, (title, skills) =>
   Number(isITJob(title, skills)),
 );
+// Treat case, punctuation and common legal suffixes as variations of the
+// same employer in the preview. The full board retains every opening.
+db.function("preview_employer", { deterministic: true }, (name) => {
+  const company = String(name || "").normalize("NFKC").trim().toLowerCase();
+  const words = company.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return words.replace(/(?: (?:private|pvt|ltd|limited|llc|inc|plc))+$/, "").replaceAll(" ", "") || company;
+});
+app.get("/api/job-locations", (req, res) => {
+  const totals = new Map();
+  // Use the same eligibility as the country filter, including multi-market posts.
+  const groups = all(`SELECT country, CASE WHEN country IS NULL THEN location END AS places,
+    COUNT(*) AS n FROM jobs WHERE active=1 AND created>? GROUP BY country, places`, Date.now()-JOB_LIFETIME);
+  for (const {country, places, n} of groups) {
+    const codes = country ? [country] : new Set(String(places).split(/[,;|/]/).map(regionCode));
+    for (const code of codes)
+      if (Object.hasOwn(countries, code)) totals.set(code, (totals.get(code) || 0)+n);
+  }
+  res.json(Object.fromEntries(totals));
+});
 app.get("/api/jobs", (req, res) => {
-  const q = req.query,
-    search = jobQuery(q.q),
+  const q = req.query;
+  // Guests can read the latest regional sample, never arbitrary search pages.
+  // Apply the limit here so changing the hash or offset cannot expand the feed.
+  if (!req.user || q.preview === "1") {
+    check(
+      Object.keys(q).every((k) => ["preview", "region", "prefer", "offset"].includes(k)) &&
+        (!q.offset || q.offset === "0"),
+      "Sign in to search all jobs.",
+      401,
+    );
+    const code = q.region || q.prefer || "";
+    check(!code || Object.hasOwn(countries, code), "Unknown region.");
+    const match = code
+      ? "(country=? OR (country IS NULL AND listed_market(location,?)))"
+      : "mode='Remote' AND lower(trim(location)) IN ('worldwide','anywhere','global','anywhere in the world','work from anywhere')";
+    const since = Date.now() - JOB_LIFETIME;
+    const args = code ? [code, code] : [];
+    const active = "FROM jobs WHERE active=1 AND created>?";
+    const jobs = all(
+      `WITH ranked AS (
+         SELECT id, row_number() OVER (
+           PARTITION BY preview_employer(company) ORDER BY created DESC, id DESC
+         ) AS position
+         ${active} AND ${match} AND trim(company) <> ''
+       )
+       SELECT id,shareKey,title,company,location,mode,type,salary,description,skills,
+              created,active,minYears,budget,currency,radius,owner=? AS mine,sourceKey,applyUrl,feed,country
+       FROM jobs WHERE id IN (SELECT id FROM ranked WHERE position=1)
+       ORDER BY created DESC, id DESC LIMIT 30`,
+      since,
+      ...args,
+      req.user?.id ?? null,
+    );
+    const { total, worldwideTotal } = one(
+      `SELECT COUNT(*) FILTER (WHERE ${match}) AS total, COUNT(*) AS worldwideTotal ${active}`,
+      ...args,
+      since,
+    );
+    return res.json({ jobs: jobs.map(job => jobForReader(job, req.user)), total, worldwideTotal, preview: true });
+  }
+  const search = jobQuery(q.q),
     location = q.location || search.location,
     textRegion = regionCode(location) || regionCode(search.keywords),
     region =
@@ -465,8 +527,8 @@ app.get("/api/jobs", (req, res) => {
         regionCode(location) === region && region ? "" : location,
       ).map((w) => "{location mode} : " + w),
     ];
-  const filters = ["active=1"],
-    params = [];
+  const filters = ["active=1", "created>?"],
+    params = [Date.now() - JOB_LIFETIME];
   if (search.it) filters.push("it_job(title,skills)");
   if (search.remote) filters.push("mode='Remote'");
   if (q.company) {
@@ -525,7 +587,7 @@ app.get("/api/jobs", (req, res) => {
       ...params,
       ...(preferred ? [preferred, preferred] : []),
       Math.max(0, parseInt(q.offset) || 0),
-    ),
+    ).map(job => jobForReader(job, req.user)),
   });
 });
 app.get("/api/openings/:key", (req, res) => {
@@ -537,20 +599,21 @@ app.get("/api/openings/:key", (req, res) => {
     key,
   );
   check(listing, "Job unavailable", 404);
-  res.json(listing);
+  res.json(jobForReader(listing, req.user));
 });
 app.get("/api/job/:id/details", async (req, res) => {
-  const j = one("SELECT sourceKey,active FROM jobs WHERE id=?", req.params.id);
+  const j = one("SELECT sourceKey,active,shareKey FROM jobs WHERE id=?", req.params.id);
+  check(req.user || (j?.shareKey && j.shareKey === req.query.ref), "Sign in to view this job.", 401);
   check(j?.sourceKey, "No external posting", 404);
   if (!j.active) return res.json({ closed: true });
   const details = await jobDetails(db, j, sources);
   if (details.closed)
     run("UPDATE jobs SET active=0 WHERE sourceKey=?", j.sourceKey);
-  res.json(details);
+  res.json(detailsForReader(details, req.user));
 });
-app.get("/api/job/:id", (req, res) =>
+app.get("/api/job/:id", auth, (req, res) =>
   res.json(
-    one("SELECT * FROM jobs WHERE id=?", req.params.id) || {
+    jobForReader(one("SELECT * FROM jobs WHERE id=?", req.params.id), req.user) || {
       error: "Job unavailable",
     },
   ),
@@ -636,6 +699,9 @@ app.post("/api/alerts", auth, (req, res) => {
 app.get("/api/alerts/preview", auth, (req, res) =>
   res.json({ jobs: digestJobs(db, req.user) }),
 );
+app.get("/api/profile/jobs", auth, (req,res)=>{
+  res.json({jobs:profileJobs(db, req.user)});
+});
 app.get("/api/offers", auth, (req, res) => {
   res.json({ jobs: jobOffers(db, req.user) });
 });
@@ -691,6 +757,7 @@ app.post("/api/profile", auth, (req, res) => {
   const b = req.body,
     id = req.user.id;
   const linkedin = b.linkedin === undefined ? req.user.linkedin : b.linkedin;
+  const career = b.career === undefined ? req.user.career : validateCareer(b.career,check);
   const account = linkedinProfile(linkedin);
   check(!linkedin || account, linkedinHint);
   check(
@@ -729,9 +796,10 @@ app.post("/api/profile", auth, (req, res) => {
       run("INSERT OR REPLACE INTO files VALUES(?,?)", id, pdf);
     } else if (b.remove) run("DELETE FROM files WHERE id=?", id);
     run(
-      "UPDATE users SET name=?,role=?,location=?,skills=?,visible=?,years=?,expected=?,currency=?,experience=?,linkedin=? WHERE id=?",
+      "UPDATE users SET name=?,role=?,location=?,skills=?,visible=?,years=?,expected=?,currency=?,experience=?,linkedin=?,career=? WHERE id=?",
       ...fields,
       account?.url || null,
+      career,
       id,
     );
     if (b.photo)

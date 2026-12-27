@@ -1,24 +1,14 @@
 import React, { useState, useEffect } from "react";
 import {
-  ArrowUpRight,
-  ArrowRight,
-  ArrowLeft,
   Check,
   BookOpen,
   BriefcaseBusiness,
   Sparkles,
   GraduationCap,
   Layers,
-  TrendingUp,
-  ChevronDown,
+  ChartColumn,
 } from "lucide-react";
-import {
-  example,
-  layouts,
-  templates,
-  palettes,
-  pdfPriceUSD,
-} from "./resume.js";
+import { example, layouts, templates, palettes } from "./resume.js";
 import { scrollBehavior } from "./motion.jsx";
 import { resumeExamples, exampleDraft } from "./resume-examples.js";
 import { firstReference } from "./reference-resume.js";
@@ -103,7 +93,6 @@ export function ResumeStudio({
   editing,
   guideLink,
   showGuide,
-  complete,
   useExample,
   draft,
   select,
@@ -161,17 +150,12 @@ export function ResumeStudio({
               </h2>
               <p>
                 {layouts.length +
-                  " layouts in five colors. Add a photo and LinkedIn link, or keep it simple."}{" "}
-                {complete && (
-                  <>
-                    Get PDF and Word for <b>{"$" + pdfPriceUSD}</b>.
-                  </>
-                )}
+                  " layouts in five colors. Add a photo and LinkedIn link, or keep it simple."}
               </p>
             </div>
             {resume && (
               <button className="btn" onClick={resume}>
-                Continue editing <ArrowRight />
+                Continue editing
               </button>
             )}
           </div>
@@ -217,7 +201,7 @@ export function ResumeStudio({
                 <GraduationCap /> Internships
               </button>
               <button onClick={() => learn("skills")}>
-                <TrendingUp /> Trending skills
+                <ChartColumn /> Trending skills
               </button>
             </div>
           </div>
@@ -246,7 +230,7 @@ export function ResumeStudio({
                         draft={{ ...demoFor(pick), template: pick }}
                       />
                       <span className="rs-choose">
-                        Use template <ArrowRight size={16} />
+                        Use template
                       </span>
                       {selected && (
                         <span className="rs-picked">
@@ -259,9 +243,6 @@ export function ResumeStudio({
                       <span>
                         <b>{name}</b>
                         <small>{category}</small>
-                      </span>
-                      <span className="rs-circle">
-                        <ArrowUpRight size={18} />
                       </span>
                     </span>
                   </button>
@@ -278,7 +259,7 @@ export function ResumeStudio({
                 className="btn outline"
                 onClick={() => show((n) => n + 8)}
               >
-                Show more templates <ChevronDown size={16} />
+                Show more templates
               </button>
             )}
           </div>
@@ -314,7 +295,7 @@ export function DesignOptions({ draft, change, browse }) {
       </div>
       <div className="rs-layout-select">
         <button aria-label="Previous layout" onClick={() => step(-1)}>
-          <ArrowLeft size={18} />
+          Prev
         </button>
         <select
           aria-label="Template layout"
@@ -332,7 +313,7 @@ export function DesignOptions({ draft, change, browse }) {
           ))}
         </select>
         <button aria-label="Next layout" onClick={() => step(1)}>
-          <ArrowRight size={18} />
+          Next
         </button>
       </div>
       <div className="rs-swatches" role="group" aria-label="Resume color">

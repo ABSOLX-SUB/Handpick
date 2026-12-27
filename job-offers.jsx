@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Bell, BellRing, ArrowRight } from "lucide-react";
+import { Bell, BellRing } from "lucide-react";
 
 function NoticeLink() {
   return (
@@ -51,7 +51,6 @@ export function OfferChoice({ c, api, external = false, checked, onChange }) {
             : c.u
               ? "Create a job seeker profile"
               : "Sign in to set up matches"}
-          <ArrowRight size={15} />
         </button>
       </aside>
     );
@@ -77,12 +76,68 @@ export function OfferChoice({ c, api, external = false, checked, onChange }) {
     </aside>
   );
 }
-export function OfferPanel({ c, api, Job }) {
+export function ProfileJobs({ c, api, Job }) {
+  const [jobs, setJobs] = useState(null),
+    [error, setError] = useState(""),
+    [limit, more] = useState(6);
+  useEffect(() => {
+    let active = true;
+    api("profile/jobs")
+      .then((data) => {
+        if (active) {
+          setJobs(data.jobs);
+          setError("");
+        }
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, c.version]);
+  return (
+    <section className="profile-jobs" aria-label="Profile search results">
+      <div className="row">
+        <h3>Jobs for you</h3>
+        <a href="#jobs">Browse all jobs</a>
+      </div>
+      <p>Based on your target role, skills, location and work preferences.</p>
+      {error ? (
+        <p role="alert">
+          {error} <button onClick={() => c.run(c.refresh)}>Try again</button>
+        </p>
+      ) : !jobs ? (
+        <p role="status">Finding jobs…</p>
+      ) : jobs.length ? (
+        <>
+          <div className="jobgrid">
+            {jobs.slice(0, limit).map((j) => (
+              <Job c={c} j={j} key={j.id} />
+            ))}
+          </div>
+          {jobs.length > limit && (
+            <button className="btn outline" onClick={() => more(limit + 6)}>
+              Show more matches
+            </button>
+          )}
+        </>
+      ) : (
+        <p>
+          We couldn’t find a close match yet.{" "}
+          <a href="#profile">Update your role or skills</a> or{" "}
+          <a href="#jobs">search all openings</a>.
+        </p>
+      )}
+    </section>
+  );
+}
+export function OfferPanel({ c, api, Job, settingsOnly }) {
   const { enabled, changed } = c.info.offers;
   const [jobs, setJobs] = useState(null),
     [error, setError] = useState("");
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || settingsOnly) {
       setJobs(null);
       setError("");
       return;
@@ -101,7 +156,7 @@ export function OfferPanel({ c, api, Job }) {
     return () => {
       current = false;
     };
-  }, [enabled, c.version, api]);
+  }, [enabled, c.version, api, settingsOnly]);
   return (
     <section className="offer-panel" aria-label="Job matches">
       <div className="offer-head">
@@ -139,6 +194,7 @@ export function OfferPanel({ c, api, Job }) {
         </button>
       </div>
       {enabled &&
+        !settingsOnly &&
         (error ? (
           <p role="alert">
             {error} <button onClick={() => c.run(c.refresh)}>Try again</button>

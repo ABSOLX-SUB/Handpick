@@ -1,5 +1,4 @@
 import React from "react";
-import { ArrowUpRight } from "lucide-react";
 import { api, types, modes, form, Field } from "../web-common.jsx";
 import { JobCriteria } from "./talent-ui.jsx";
 export default function Post({ c }) {
@@ -49,7 +48,7 @@ export default function Post({ c }) {
           Once published, you can review an automatic LinkedIn draft and choose when to share it.
         </small>
         <button className="btn full">
-          Publish job <ArrowUpRight />
+          Publish job
         </button>
       </form>
     </section>

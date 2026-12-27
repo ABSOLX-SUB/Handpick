@@ -1,5 +1,4 @@
 import React, { useEffect, useRef } from "react";
-import { ArrowUp } from "lucide-react";
 
 const motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
 const ease = "cubic-bezier(.18,.8,.21,1)";
@@ -153,7 +152,7 @@ export function ScrollTop() {
           strokeLinecap="round"
         />
       </svg>
-      <ArrowUp size={20} />
+      Top
     </button>
   );
 }

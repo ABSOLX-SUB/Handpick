@@ -1,7 +1,5 @@
 import React, { useRef } from "react";
 import {
-  ArrowLeft,
-  ArrowRight,
   Check,
   Code2,
   BriefcaseBusiness,
@@ -17,8 +15,7 @@ import {
   Plus,
   Sparkles,
   Trash2,
-  Download,
-  Maximize2,
+  ZoomIn,
   FileText,
   Pencil,
 } from "lucide-react";
@@ -40,7 +37,7 @@ import { itQuestions } from "./it-roles.js";
 import "./resume-flow.css";
 
 // Questions are guidance. Only answers the candidate enters go into their resume.
-const fields = {
+export const fields = {
   IT: {
     icon: Code2,
     subtitle: "Software, data & networks",
@@ -360,7 +357,6 @@ export function ResumeFlow({
   Preview,
   ResumePhoto,
   Modal,
-  complete,
 }) {
   const step =
     d.major && Object.hasOwn(fields, d.major) && steps[d.stage] ? d.stage : 0;
@@ -494,7 +490,6 @@ export function ResumeFlow({
           onClick={templateLink}
           aria-label="Back to templates"
         >
-          <ArrowLeft size={16} />
           <Layers size={16} />
           {layout.name}
           <span> template</span>
@@ -832,7 +827,6 @@ export function ResumeFlow({
               className="btn outline"
               onClick={() => (step ? move(step - 1) : templateLink)}
             >
-              <ArrowLeft size={16} />
               {step ? "Back" : "Templates"}
             </button>
             <small>
@@ -843,8 +837,7 @@ export function ResumeFlow({
               className="btn primary"
               disabled={c.busy || (!step && !major?.trim())}
             >
-              {step === 4 ? "Review resume" : "Continue"}{" "}
-              <ArrowRight size={17} />
+              {step === 4 ? "Review resume" : "Continue"}
             </button>
           </div>
         </form>
@@ -925,10 +918,7 @@ export function ResumeFlow({
                   checkout();
                 }}
               >
-                <Download size={17} />
-                {complete
-                  ? "Unlock PDF & Word · $" + pdfPriceUSD
-                  : "Continue to download"}
+                {"Unlock PDF & Word · $" + pdfPriceUSD}
               </button>
             </div>
             <button className="rf-edit" onClick={() => move(1)}>
@@ -940,7 +930,7 @@ export function ResumeFlow({
             <div className="rf-proof">
               <b>Resume preview</b>
               <button onClick={() => show(true)}>
-                <Maximize2 size={15} />
+                <ZoomIn size={15} />
                 Enlarge
               </button>
             </div>

@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowRight,
   AudioLines,
   Check,
   CircleStop,
@@ -246,7 +245,7 @@ function Form({ data }) {
               </span>
             </label>
             <button className="btn primary" disabled={!agreed || !name.trim()}>
-              Start interview <ArrowRight />
+              Start interview
             </button>
           </form>
         )}
@@ -354,7 +353,6 @@ function Form({ data }) {
                 onClick={answer}
               >
                 {busy ? "Checking answer…" : "Continue"}
-                <ArrowRight />
               </button>
               <button disabled={busy} onClick={cancel}>
                 End without submitting

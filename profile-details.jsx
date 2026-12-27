@@ -1,11 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowUpRight,
   Camera,
   Mail,
   UserRound,
   Check,
-  Upload,
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { linkedinProfile, linkedinHint, photoURL } from "./profile-details.js";
@@ -23,7 +21,6 @@ export function LinkedInLink({ value }) {
     >
       <b aria-hidden="true">in</b>
       <span>linkedin.com/in/{account.username}</span>
-      <ArrowUpRight size={14} />
     </a>
   ) : null;
 }
@@ -146,7 +143,6 @@ export function ProfilePhoto({ photo, onChange, saved, Modal }) {
             disabled={busy}
             onClick={() => input.current.click()}
           >
-            <Upload size={14} />
             {busy ? "Opening…" : photo ? "Change photo" : "Upload photo"}
           </button>
           {!!photo && (

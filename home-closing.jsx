@@ -1,13 +1,5 @@
 import React, { useState } from "react";
-import {
-  ArrowUpRight,
-  BellRing,
-  CircleHelp,
-  Eye,
-  MailOpen,
-  UserRoundPen,
-  Zap,
-} from "lucide-react";
+import { BellRing, CircleHelp, Zap } from "lucide-react";
 import { reveal } from "./motion.jsx";
 import { Modal, PlatformCredit } from "./web-common.jsx";
 import { AlertNote } from "./profile-details.jsx";
@@ -27,6 +19,9 @@ const links = {
     ["Gulf countries", "#jobs?region=gulf"],
     ["Canada", "#jobs?region=ca"],
     ["United States", "#jobs?region=us"],
+    ["United Kingdom", "#jobs?region=gb"],
+    ["Australia", "#jobs?region=au"],
+    ["All countries", "#locations"],
   ],
   "Career resources": [
     ["AI resume builder", "#builder"],
@@ -44,31 +39,13 @@ const links = {
   ],
 };
 
-const steps = [
-  [
-    UserRoundPen,
-    "Show what you do",
-    "Add your target role, location and skills. Include a recent project so recruiters can see how you work.",
-  ],
-  [
-    Eye,
-    "Choose who can find you",
-    "Turn on profile discovery to let subscribed recruiters see your profile and email, download your resume and send invitations. You can turn it off anytime.",
-  ],
-  [
-    MailOpen,
-    "Decide who to talk to",
-    "Check invitations in your account. Review the role and reply by email if you’re interested.",
-  ],
-];
-
-export function HomeClosing({ c, showPricing }) {
+export function HomeClosing({ c }) {
   const [panel, setPanel] = useState(null);
   const hasProfile = !!c.u?.role;
   const profileLabel = hasProfile ? "Edit my profile" : "Create a free profile";
   function openProfile() {
     setPanel(null);
-    c.open("profile");
+    c.join();
   }
   return (
     <>
@@ -98,12 +75,9 @@ export function HomeClosing({ c, showPricing }) {
             </p>
             <div className="discovery-actions">
               <button className="btn" onClick={openProfile}>
-                {profileLabel} <ArrowUpRight />
+                {profileLabel}
               </button>
-              <button
-                onClick={() => setPanel("discovery")}
-                aria-haspopup="dialog"
-              >
+              <button onClick={() => c.go("how-it-works")}>
                 <CircleHelp size={18} /> How it works
               </button>
             </div>
@@ -143,7 +117,7 @@ export function HomeClosing({ c, showPricing }) {
                 <h3>{heading}</h3>
                 {entries.map(([label, href]) => (
                   <a href={href} key={href}>
-                    {label} {href === "/talent/" && <ArrowUpRight size={15} />}
+                    {label}
                   </a>
                 ))}
               </div>
@@ -151,9 +125,10 @@ export function HomeClosing({ c, showPricing }) {
           </div>
           <div className="home-legal">
             <small>© {new Date().getFullYear()} Handpick</small>
+            <a href="#about">About us</a>
+            <a href="#how-it-works">How it works</a>
             <a href="#privacy">Privacy policy</a>
             <a href="#cookies">Cookies</a>
-            {showPricing && <a href="#pricing">Pricing</a>}
             {c.info.demo && <small className="home-demo">Local demo</small>}
             <div className="home-credit">
               <Zap size={16} fill="currentColor" aria-hidden="true" />
@@ -165,34 +140,15 @@ export function HomeClosing({ c, showPricing }) {
       {panel && (
         <Modal close={() => setPanel(null)}>
           <div className="discovery-guide">
-            {panel === "alerts" ? (
-              <>
-                <BellRing className="accent" />
-                <h2>Get matching jobs by email</h2>
-                <p>
-                  Create a free profile and select “Email me matching jobs”
-                  before saving it.
-                </p>
-                <AlertNote c={c} />
-              </>
-            ) : (
-              <>
-                <h2>How recruiters find you</h2>
-                <ol>
-                  {steps.map(([Icon, title, detail]) => (
-                    <li key={title}>
-                      <Icon size={21} aria-hidden="true" />
-                      <div>
-                        <strong>{title}</strong>
-                        <p>{detail}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </>
-            )}
+            <BellRing className="accent" />
+            <h2>Get matching jobs by email</h2>
+            <p>
+              Create a free profile and select “Email me matching jobs” before
+              saving it.
+            </p>
+            <AlertNote c={c} />
             <button className="btn fullbtn" onClick={openProfile}>
-              {profileLabel} <ArrowUpRight />
+              {profileLabel}
             </button>
           </div>
         </Modal>

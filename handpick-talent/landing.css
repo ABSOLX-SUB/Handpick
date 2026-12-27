@@ -366,9 +366,10 @@
   transition:
     color 0.2s,
     background-color 0.2s;
-  width: 40px;
+  font-size: 13px;
+  padding: 0 10px;
   height: 40px;
-  border-radius: 50%;
+  border-radius: 20px;
 }
 .ht-carousel-controls button:hover {
   background: #fff0f0;
@@ -577,7 +578,7 @@
   margin: 0 24px 22px 0;
 }
 .ht-faq details[open] svg {
-  transform: rotate(180deg);
+  transform: rotate(45deg);
   color: var(--accent);
 }
 .ht-bottom {
@@ -1037,7 +1038,7 @@
   }
   .ht-carousel-controls button {
     height: 38px;
-    width: 36px;
+    padding: 0 7px;
   }
   .ht-thumbs button {
     padding: 1px;
@@ -1114,9 +1115,6 @@
   .ht-annotation {
     font-size: 10px;
     padding: 6px 8px;
-  }
-  .ht-carousel-controls button {
-    width: 33px;
   }
   .ht-sample-head strong {
     font-size: 16px;

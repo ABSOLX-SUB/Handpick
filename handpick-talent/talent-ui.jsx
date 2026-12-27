@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import {
-  ArrowUpRight,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -8,7 +7,6 @@ import {
   CheckCircle2,
   MinusCircle,
   HelpCircle,
-  ArrowRight,
   X,
 } from "lucide-react";
 import {
@@ -122,7 +120,7 @@ export function TalentSearch({ query, setQuery, submit }) {
       </select>
       {submit && (
         <button className="btn" aria-label="View matching candidates">
-          <ArrowRight size={18} />
+          <Search size={18} />
         </button>
       )}
     </form>
@@ -352,7 +350,7 @@ export function TalentBrowser({
         >
           <JobCriteria job={{ ...job, ...prefs }} />
           <button disabled={busy} className="btn">
-            Apply and compare <ArrowRight />
+            Apply and compare
           </button>
         </form>
       )}
@@ -521,7 +519,7 @@ export function TalentBrowser({
               )}
               <div className="fit-contact">
                 <button className="btn outline" onClick={() => review(p)}>
-                  View profile <ArrowUpRight />
+                  View profile
                 </button>
                 {!saved && (
                   <EmailCandidate

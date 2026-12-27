@@ -262,9 +262,6 @@
   background: #fff6f5;
   border-color: #f69899;
 }
-.st-host svg:last-child {
-  color: var(--accent);
-}
 .st-host small {
   font-size: 14px;
 }

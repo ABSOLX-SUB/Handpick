@@ -1,11 +1,10 @@
 import React, { useState } from "react";
 import {
   Check,
-  ArrowRight,
   Bookmark,
   BriefcaseBusiness,
   Database,
-  ChevronDown,
+  Plus,
   LayoutDashboard,
   Mail,
   Menu,
@@ -438,7 +437,6 @@ export default function Landing({ user, demo, trial }) {
                   }
                 >
                   {needsPlan ? action : tool.link}
-                  <ArrowRight size={17} />
                 </a>
               </div>
               <ToolDemo
@@ -493,7 +491,7 @@ export default function Landing({ user, demo, trial }) {
               <details key={question} name="hiring">
                 <summary>
                   {question}
-                  <ChevronDown size={20} />
+                  <Plus size={20} />
                 </summary>
                 <p>{answer}</p>
               </details>

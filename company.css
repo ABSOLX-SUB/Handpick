@@ -626,9 +626,6 @@
 .quick-fit:hover {
   background: #ffe9e9;
 }
-.quick-fit svg:last-child {
-  margin-left: auto;
-}
 .talent-bar,
 .fit-options,
 .payfield,

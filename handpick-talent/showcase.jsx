@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
-  ArrowRight,
   Check,
   CircleCheck,
   Mail,
@@ -316,10 +314,10 @@ export function Spotlight({ index, choose, advance, review }) {
             0{index + 1} <small>/ 0{examples.length}</small>
           </span>
           <button aria-label="Previous step" onClick={() => step(-1)}>
-            <ArrowLeft size={19} />
+            Prev
           </button>
           <button aria-label="Next step" onClick={() => step(1)}>
-            <ArrowRight size={19} />
+            Next
           </button>
         </div>
       </div>
@@ -429,7 +427,7 @@ export function MatchPreview({ example, demo, write }) {
       {(!demo || row) && (
         <button className="ht-text-link" onClick={() => write(profile)}>
           <Mail size={17} />
-          Preview outreach <ArrowRight size={16} />
+          Preview outreach
         </button>
       )}
     </>

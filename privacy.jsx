@@ -1,12 +1,12 @@
 import React from "react";
-import { ChevronDown, ShieldCheck, ArrowUpRight } from "lucide-react";
+import { Plus, ShieldCheck } from "lucide-react";
 
 function Part({ title, children, expanded = false }) {
   return (
     <details open={expanded}>
       <summary>
         {title}
-        <ChevronDown size={19} aria-hidden="true" />
+        <Plus size={19} aria-hidden="true" />
       </summary>
       {children}
     </details>
@@ -103,10 +103,10 @@ export function Policy({ info, cookies = false }) {
           </p>
           <div className="notice-actions">
             <a href="#account">
-              Manage my data <ArrowUpRight size={15} />
+              Manage my data
             </a>
             <a href="#cookies">
-              Cookies & storage <ArrowUpRight size={15} />
+              Cookies & storage
             </a>
           </div>
           {info.demo && (
@@ -121,12 +121,19 @@ export function Policy({ info, cookies = false }) {
               <strong>When you apply here,</strong> we link your account to that
               job. The employer with recruiter access can view your current
               profile, email, optional picture and LinkedIn link, skills,
-              location, experience, pay expectations and uploaded resume,
-              including later changes. You can apply with a private profile. Use
-              Account → Applications to withdraw.
+              location, experience, pay expectations, digital resume (including
+              education, projects, languages and work preferences) and uploaded CV,
+              including later changes. You can apply with a private profile. To withdraw,
+              open Applications in your account.
             </p>
             <p>
-              <strong>For new job matches,</strong> check the optional box when
+              <strong>When you save your profile or choose “Find jobs for me”,</strong>
+              {" "}we use your target role, skills, location, job types and work
+              arrangements for a private search. This does not turn on discovery,
+              ongoing matches or emails.
+            </p>
+            <p>
+              <strong>For ongoing job matches,</strong> check the optional box when
               applying or turn on matches in your account. We record the choice,
               time, where you made it and the notice version. We use your
               current role, skills and location to find open jobs, prioritizing
@@ -245,7 +252,7 @@ export function Policy({ info, cookies = false }) {
             <p>
               Browse rankings may use your profile country, an explicit
               preference or your device time zone. We do not ask for precise GPS
-              location. Public employer feeds and Jobicy supply job details and
+              location. Public employer feeds, ITPro.lk and Jobicy supply job details and
               application links. Refreshes target job postings only.
             </p>
           </Part>

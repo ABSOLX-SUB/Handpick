@@ -2,8 +2,6 @@ import React, { useState, useEffect } from "react";
 import {
   Star,
   Search,
-  ArrowRight,
-  ArrowLeft,
   Flag,
   MapPin,
   Pencil,
@@ -44,7 +42,7 @@ function CompanyOverview({ data, api }) {
   const post = data.jobs.find(
     (j) =>
       j.sourceKey &&
-      j.applyUrl?.startsWith("https://jobs.smartrecruiters.com/"),
+      (!j.applyUrl || j.applyUrl.startsWith("https://jobs.smartrecruiters.com/")),
   );
   useEffect(() => {
     let current = true;
@@ -73,9 +71,11 @@ function CompanyOverview({ data, api }) {
               : about.slice(0, 330).replace(/\s+\S*$/, "") + "…"}
           </p>
           <div className="panelhead">
-            <a href={post.applyUrl} target="_blank" rel="noreferrer">
-              Source listing ↗
-            </a>
+            {post.applyUrl && (
+              <a href={post.applyUrl} target="_blank" rel="noreferrer">
+                Source listing
+              </a>
+            )}
             {about.length > 330 && (
               <button
                 className="accent"
@@ -202,7 +202,6 @@ export default function Companies({ c, api, Modal }) {
                   {d.openings.toLocaleString()} open{" "}
                   {d.openings === 1 ? "job" : "jobs"}
                 </span>
-                <ArrowRight size={18} />
               </div>
             </a>
           ))}
@@ -216,7 +215,7 @@ export default function Companies({ c, api, Modal }) {
   return (
     <section className="companies">
       <a className="backlink" href="#companies">
-        <ArrowLeft size={17} /> All companies
+        All companies
       </a>
       <div className="dashhead">
         <div className="row">
@@ -327,9 +326,15 @@ export default function Companies({ c, api, Modal }) {
           <article className="dashpanel">
             <div className="panelhead">
               <h3>Open jobs · {data.openings}</h3>
-              <a href={"#jobs?company=" + encodeURIComponent(name)}>View all</a>
+              {c.u ? (
+                <a href={"#jobs?company=" + encodeURIComponent(name)}>View all</a>
+              ) : (
+                <button className="accent" onClick={() => c.login("jobs?company=" + encodeURIComponent(name))}>
+                  Log in to view jobs
+                </button>
+              )}
             </div>
-            {data.jobs.map((j) => (
+            {c.u && data.jobs.map((j) => (
               <button
                 key={j.id}
                 className="dashline"
@@ -341,7 +346,6 @@ export default function Companies({ c, api, Modal }) {
                     {j.location} · {j.mode}
                   </small>
                 </span>
-                <ArrowRight size={18} />
               </button>
             ))}
           </article>

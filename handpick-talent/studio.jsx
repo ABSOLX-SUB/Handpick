@@ -1,21 +1,14 @@
 import React, { useEffect, useState } from "react";
 import {
-  ArrowLeft,
-  ArrowRight,
-  ArrowUpRight,
   AudioLines,
   CalendarPlus,
   Check,
-  ChevronRight,
   Copy,
-  Download,
-  FileUp,
   Link2,
   LoaderCircle,
   Pause,
   Play,
   Plus,
-  RefreshCw,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -120,7 +113,7 @@ function Composer({ jobs, initial, hosted, save, back }) {
     <form className="st-composer" onSubmit={submit}>
       <div className="st-head">
         <button type="button" onClick={back} className="st-back">
-          <ArrowLeft /> All interviews
+          All interviews
         </button>
         <span>Step {edit ? 2 : 1} of 2</span>
       </div>
@@ -357,7 +350,7 @@ function Composer({ jobs, initial, hosted, save, back }) {
                 limits. Candidate records stay out of the import.
               </p>
               <label className="st-file">
-                <FileUp size={17} /> Import FoloUp plan
+                Import FoloUp plan
                 <input
                   type="file"
                   accept=".json,application/json"
@@ -499,11 +492,10 @@ function Details({ data, go, back, run, busy }) {
     <>
       <div className="st-head">
         <button className="st-back" onClick={back}>
-          <ArrowLeft />
           All interviews
         </button>
         <button disabled={busy} onClick={() => run(() => refresh(selected))}>
-          <RefreshCw /> Refresh responses
+          Refresh responses
         </button>
       </div>
       <div className="st-paper">
@@ -550,7 +542,7 @@ function Details({ data, go, back, run, busy }) {
         <div className="st-actions">
           {!!item.active && (
             <a target="_blank" rel="noopener noreferrer" href={url}>
-              Open candidate page <ArrowUpRight />
+              Open candidate page
             </a>
           )}
           <a
@@ -560,7 +552,6 @@ function Details({ data, go, back, run, busy }) {
             }
             download="foloup-interview.json"
           >
-            <Download />
             Export plan
           </a>
           <button
@@ -620,7 +611,6 @@ function Details({ data, go, back, run, busy }) {
                   {r.reviewed ? "Reviewed" : "New"} · {stamp(r.created)}
                 </small>
               </span>
-              <ChevronRight />
             </button>
           ))}
         </aside>
@@ -720,7 +710,7 @@ export default function Studio({ c, jobs, live }) {
                 </button>
               ) : (
                 <a className="btn primary" href={c.u ? "/#talent" : "#signin"}>
-                  Start hiring <ArrowRight />
+                  Start hiring
                 </a>
               )}
             </div>
@@ -747,7 +737,7 @@ export default function Studio({ c, jobs, live }) {
               <div className="st-head">
                 <h3>Your interviews</h3>
                 <button disabled={busy} onClick={() => run(reload)}>
-                  <RefreshCw /> Refresh
+                  Refresh
                 </button>
               </div>
               <div className="st-metrics">
@@ -790,7 +780,6 @@ export default function Studio({ c, jobs, live }) {
                     {item.responses}{" "}
                     {item.responses === 1 ? "response" : "responses"}
                   </span>
-                  <ChevronRight />
                 </button>
               ))}
               {!list.interviews.length && (
