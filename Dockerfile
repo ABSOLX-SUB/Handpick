@@ -2,7 +2,8 @@ FROM node:24-trixie-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY handpick-talent/package.json handpick-talent/
-RUN npm ci
+# Skip the large GPU files onnxruntime-node downloads on Linux. We only use the CPU.
+RUN ONNXRUNTIME_NODE_INSTALL=skip npm ci
 COPY . .
 RUN npm run build && npm run setup:speech && npm prune --omit=dev
 
