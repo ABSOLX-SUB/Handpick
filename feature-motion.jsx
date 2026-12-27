@@ -3,7 +3,7 @@ import {
   Building2,
   Check,
   Eye,
-  FileText,
+  UserRound,
   Mail,
   Sparkles,
   Star,
@@ -11,23 +11,23 @@ import {
 import "./feature-motion.css";
 
 // Decorative loops on the home cards. Hidden when reduced motion is requested.
-export function UploadMotion() {
+export function ProfileMotion() {
   return (
     <span className="fm" aria-hidden="true">
       <span className="fm-fly">
         <i>
-          <FileText />
+          <UserRound />
         </i>
       </span>
       <span className="fm-file">
         <i className="fm-pdf">
-          <FileText />
+          <UserRound />
         </i>
         <span className="fm-meta">
-          <b>Resume.pdf</b>
+          <b>My profile</b>
           <small>
-            <span>Uploading…</span>
-            <span>Profile is live</span>
+            <span>Adding skills…</span>
+            <span>Skills added</span>
           </small>
           <span className="fm-bar">
             <i />
@@ -41,7 +41,7 @@ export function UploadMotion() {
         <i>
           <Eye />
         </i>
-        3 recruiter views
+        Profile viewed
       </span>
       <span className="fm-ping fm-two">
         <i>

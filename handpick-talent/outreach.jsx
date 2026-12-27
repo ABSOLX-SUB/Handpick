@@ -11,7 +11,6 @@ import {
   Send,
   CheckCircle2,
   MessageCircleQuestion,
-  ChevronDown,
   Unplug,
 } from "lucide-react";
 const MailContext = createContext(null);
@@ -226,7 +225,6 @@ export function MailSettings() {
       {account
         ? (mock ? "Demo · " : "") + names[account.provider]
         : "Connect email"}
-      {account && <ChevronDown size={16} />}
     </button>
   );
 }

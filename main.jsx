@@ -1,10 +1,8 @@
 import { linkedinProfile, linkedinHint, photoURL } from "./profile-details.js";
 import {
-  AlertNote,
   EmailSettings,
   Unsubscribe,
   ProfilePhoto,
-  LinkedInField,
   LinkedInLink,
 } from "./profile-details.jsx";
 import { ResumePayment } from "./resume-payment.jsx";
@@ -20,9 +18,6 @@ import React, {
 import { createRoot } from "react-dom/client";
 import {
   Globe2,
-  ArrowUpRight,
-  ArrowRight,
-  ArrowLeft,
   Search,
   MapPin,
   Sparkles,
@@ -30,30 +25,28 @@ import {
   X,
   Menu,
   Check,
-  Download,
   BriefcaseBusiness,
   Users,
-  ChevronDown,
   CalendarDays,
   Building2,
   GraduationCap,
-  Plus,
 } from "lucide-react";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource/instrument-serif/latin-400-italic.css";
-import {
-  templates,
-  layouts,
-  pdfPriceUSD,
-  resumeHTML,
-  resumeSnapshot,
-} from "./resume.js";
+import { templates, layouts, resumeHTML, resumeSnapshot } from "./resume.js";
 import { hasPhoto } from "./reference-resume.js";
-import { countries, gulf, preferCountry, regionCode } from "./regions.js";
+import {
+  allCountries as countries,
+  preferCountry,
+  regionCode,
+} from "./regions.js";
 import "./style.css";
 import { ResumeStudio } from "./resume-studio.jsx";
 import { ResumeFlow, exampleField, lastStep } from "./resume-flow.jsx";
-import { currencies, money } from "./talent.js";
+import { money } from "./talent.js";
+import { CandidateEditor } from "./candidate-editor.jsx";
+import { DigitalResume } from "./digital-resume.jsx";
+import { ProfileJobs } from "./job-offers.jsx";
 import Companies, { companyLink } from "./companies.jsx";
 import "./company.css";
 import {
@@ -71,9 +64,13 @@ import {
 } from "./web-common.jsx";
 import { ScrollTop, reveal, pressCard, scrollBehavior } from "./motion.jsx";
 import { JobBadge } from "./job-badge.jsx";
-import { ReviewMotion, UploadMotion, WritingPill } from "./feature-motion.jsx";
+import { ReviewMotion, ProfileMotion, WritingPill } from "./feature-motion.jsx";
 import { HomeClosing } from "./home-closing.jsx";
+import { LatestJobRows } from "./latest-job-rows.jsx";
+import { About, HowItWorks, Locations } from "./discover.jsx";
 const complete = (u) => !!(u?.role || u?.recruiter);
+const jobDestination = (route) =>
+  typeof route === "string" && /^(jobs|job)(\?|$)/.test(route) ? route : "";
 const hiring = (to) =>
   ["post", "talent", "recruiter"].includes(to.split("?")[0]);
 
@@ -88,7 +85,10 @@ const stored = (k) => {
   }
 };
 const save = (k, d) => sessionStorage.setItem(k, JSON.stringify(d));
-const path = () => location.hash.slice(1) || "home";
+const path = () => {
+  const route = location.hash.slice(1);
+  return !route || route.split("?")[0] === "pricing" ? "home" : route;
+};
 function Brand({ talent }) {
   if (talent) return <TalentBrand />;
   return (
@@ -133,12 +133,25 @@ function App() {
     toggle(false);
     show({ kind: "login", to, intent });
   }
+  function profileFor(target, user = u) {
+    const returnTo = jobDestination(target) || "jobs";
+    if (!user) return login("profile", { returnTo });
+    sessionStorage.removeItem("nextStep");
+    if (user.role) return go(returnTo);
+    go("profile?" + new URLSearchParams({ returnTo }));
+  }
   async function resumeAction(to, intent, user) {
+    if (to === "profile" && intent?.returnTo)
+      return profileFor(intent.returnTo, user);
     if (to === "talent") {
       if (user.pro) return location.replace(site.talent + "#company");
       return go("talent");
     }
     if (to.startsWith("companies")) return go(to);
+    if (to === "profile" || (to.split("?")[0] === "jobs" && !intent?.save)) {
+      sessionStorage.removeItem("nextStep");
+      return go(to);
+    }
     if (to === "setup") {
       sessionStorage.removeItem("nextStep");
       return go("setup");
@@ -170,20 +183,12 @@ function App() {
     } else say("Profile saved.");
     if (next?.intent?.pdf && stored("draft")) return go("builder?download=1");
     if (kind === "recruiter")
-      return go(
-        next?.to === "post"
-          ? "post"
-          : next?.to === "pricing"
-            ? "pricing"
-            : "talent",
-      );
+      return go(next?.to === "post" ? "post" : "talent");
     if (next?.to?.startsWith("profile?job=")) return go(next.to + "&review=1");
     go(
-      next?.to === "pricing"
-        ? "pricing"
-        : next?.to?.startsWith("jobs") || next?.to?.startsWith("job?")
-          ? next.to
-          : "account",
+      next?.to?.startsWith("jobs") || next?.to?.startsWith("job?")
+        ? next.to
+        : "account?matches=1",
     );
   }
   function open(to) {
@@ -207,7 +212,7 @@ function App() {
   }
   function beginPayment() {
     run(async () => {
-      save("afterPay", page === "pricing" ? "talent" : route);
+      save("afterPay", route);
       if (modal.plan === "pdf")
         save("resumeFormat", modal.draft.format || "pdf");
       await finish(
@@ -275,7 +280,7 @@ function App() {
         sessionStorage.removeItem("afterLogin");
       }
       if (args.has("cancel")) {
-        go(stored("afterPay") || "pricing");
+        go(stored("afterPay") || "home");
         say("Checkout canceled.");
       }
       if (args.has("error")) {
@@ -298,7 +303,10 @@ function App() {
   effect(() => {
     document.title =
       ({
-        home: "Find a job that fits your life",
+        home: "Let companies Handpick you.",
+        about: "About us",
+        "how-it-works": "How it works",
+        locations: "Jobs by location",
         jobs: "Find jobs",
         job: "Job details",
         talent: "Handpick Talent",
@@ -306,7 +314,6 @@ function App() {
         builder: "AI resume builder",
         post: "Post a job",
         profile: "Your profile",
-        pricing: complete(u) ? "Pricing" : "Your profile",
         setup: "Create your profile",
         recruiter: "Recruiter profile",
         account: "Your account",
@@ -322,6 +329,8 @@ function App() {
     go,
     open,
     login,
+    join: () => (u ? go("profile") : login("profile")),
+    profileFor,
     show,
     run,
     refresh,
@@ -335,15 +344,9 @@ function App() {
   };
   let body;
   if (
-    [
-      "account",
-      "profile",
-      "post",
-      "talent",
-      "setup",
-      "recruiter",
-      "pricing",
-    ].includes(page) &&
+    ["account", "profile", "post", "talent", "setup", "recruiter"].includes(
+      page,
+    ) &&
     !u
   )
     body = (
@@ -362,28 +365,28 @@ function App() {
         </p>
         {companyPage ? (
           <a className="btn" href={site.talent + "#signin"}>
-            Sign in <ArrowRight />
+            Sign in
           </a>
         ) : (
           <button className="btn" onClick={() => login()}>
-            Sign in <ArrowRight />
+            Sign in
           </button>
         )}
       </section>
     );
-  else if (
-    page === "setup" ||
-    (!complete(u) && ["pricing", "account"].includes(page))
-  )
+  else if (page === "setup" || (!complete(u) && page === "account"))
     body = <Setup c={c} />;
   else if (hiring(page) && !u.recruiter) body = <Recruiter c={c} />;
   else if (["post", "talent"].includes(page) && !u.pro)
-    body = <Pricing c={c} locked={page} />;
+    body = <RecruiterPlan c={c} />;
   else if (page === "company" || page === "post" || page === "talent")
     body = <TalentRedirect page={page} query={query} />;
   else
     body = {
       home: <Home c={c} />,
+      about: <About c={c} />,
+      "how-it-works": <HowItWorks c={c} />,
+      locations: <Locations />,
       job: (
         <SharedOpening
           key={query}
@@ -393,12 +396,17 @@ function App() {
           Detail={JobDetail}
         />
       ),
-      jobs: <Jobs key={query} c={c} query={query} />,
-      pricing: <Pricing c={c} />,
+      jobs: u ? (
+        <Jobs key={query} c={c} query={query} />
+      ) : (
+        <GuestJobs c={c} query={query} />
+      ),
       recruiter: <Recruiter c={c} />,
       builder: <Builder c={c} />,
       profile: <Profile c={c} query={query} />,
-      account: <Account c={c} />,
+      account: (
+        <Account c={c} instant={new URLSearchParams(query).has("matches")} />
+      ),
       companies: <Companies key={route} c={c} api={api} Modal={Modal} />,
       unsubscribe: <Unsubscribe key={query} query={query} api={api} c={c} />,
       privacy: <Policy info={info} />,
@@ -412,7 +420,7 @@ function App() {
         <Brand talent={hiring(page)} />
         {companyPage ? (
           <a className="btn outline" href={site.talent}>
-            Talent home <ArrowUpRight />
+            Talent home
           </a>
         ) : (
           <>
@@ -428,7 +436,18 @@ function App() {
                 Resume builder{" "}
                 <Sparkles className="accent" size={16} fill="currentColor" />
               </a>
-              {complete(u) && <a href="#pricing">Pricing</a>}
+              <a
+                href="#how-it-works"
+                aria-current={page === "how-it-works" ? "page" : undefined}
+              >
+                How it works
+              </a>
+              <a
+                href="#about"
+                aria-current={page === "about" ? "page" : undefined}
+              >
+                About us
+              </a>
               {!u && (
                 <button className="mobile" onClick={() => login()}>
                   Log in
@@ -436,52 +455,21 @@ function App() {
               )}
             </nav>
             <div className="actions">
-              {u ? (
-                <a
-                  className="avatar"
-                  title="My account"
-                  aria-label="My account"
-                  href="#account"
-                >
-                  {photoURL(u) ? (
-                    <img
-                      className="hp-nav-photo"
-                      src={photoURL(u)}
-                      alt={u.name}
-                    />
-                  ) : (
-                    u.name.slice(0, 1).toUpperCase()
-                  )}
-                  {info.inbox.length > 0 && <i />}
-                </a>
-              ) : (
+              {!u && (
                 <button className="log" onClick={() => login()}>
                   Log in
                 </button>
               )}
-              {!u ? (
-                <button className="btn" onClick={() => login("setup")}>
-                  Sign up <ArrowUpRight />
-                </button>
-              ) : !complete(u) ? (
-                <button
-                  className="btn"
-                  onClick={() => {
-                    sessionStorage.removeItem("nextStep");
-                    go("setup");
-                  }}
-                >
-                  Finish setup <ArrowUpRight />
-                </button>
-              ) : u.pro ? (
-                <a className="btn" href={site.talent + "#company"}>
-                  Dashboard <ArrowUpRight />
-                </a>
-              ) : (
-                <a className="btn" href={site.talent}>
-                  For employers <ArrowUpRight />
-                </a>
-              )}
+              <button
+                className="btn"
+                onClick={() => {
+                  if (!u) return login("setup");
+                  sessionStorage.removeItem("nextStep");
+                  go(complete(u) ? "account" : "setup");
+                }}
+              >
+                {u ? "My profiles" : "Sign up"}
+              </button>
               <button
                 className="icon mobile"
                 aria-label="Menu"
@@ -499,7 +487,7 @@ function App() {
       </main>
       <ScrollTop />
       {page === "home" ? (
-        <HomeClosing c={c} showPricing={complete(u)} />
+        <HomeClosing c={c} />
       ) : (
         <footer>
           <div className="shell row">
@@ -509,16 +497,11 @@ function App() {
               {companyPage ? "Handpick Talent" : "Handpick"}
               <PlatformCredit />
             </span>
-            {!companyPage && (
-              <a href={site.talent}>
-                Handpick Talent <ArrowUpRight size={14} />
-              </a>
-            )}
+            {!companyPage && <a href={site.talent}>Handpick Talent</a>}
             <a href="#privacy">Privacy policy</a>
             <a href="#cookies">Cookies</a>
             <a href="#terms">Terms</a>
             <a href="#refunds">Refunds</a>
-            {!companyPage && complete(u) && <a href="#pricing">Pricing</a>}
             {info.demo && <small>Local demo</small>}
           </div>
         </footer>
@@ -529,16 +512,30 @@ function App() {
             <>
               <Brand talent={hiring(modal.to)} />
               <h2>
-                {modal.to === "setup"
-                  ? "Sign up for Handpick"
-                  : "Welcome to Handpick"}
+                {modal.intent?.returnTo
+                  ? "Create your free profile"
+                  : modal.to === "profile"
+                    ? "Join Handpick for free"
+                    : modal.to.split("?")[0] === "jobs" && !modal.intent?.save
+                      ? "Log in to see more jobs"
+                      : modal.to === "setup"
+                        ? "Sign up for Handpick"
+                        : "Welcome to Handpick"}
               </h2>
               <p>
-                {modal.to === "setup"
-                  ? "Create an account to find a job or hire talent. You can use both profiles with one account."
-                  : ["talent", "post"].includes(modal.to)
-                    ? "Sign in to create your hiring profile and find talent."
-                    : "Sign in to save jobs, share your resume and manage your career."}
+                {modal.intent?.returnTo
+                  ? modal.intent.returnTo.startsWith("job?")
+                    ? "Sign in and create a free profile to read the full description. Already have a profile? Sign in to return to this job."
+                    : "Sign in and create a free profile to see more jobs. We’ll bring you back to your search. Already have a profile? Just sign in."
+                  : modal.to === "profile"
+                    ? "Sign in to create your profile. Start with your role, location and skills. You decide when recruiters can find you."
+                    : modal.to.split("?")[0] === "jobs" && !modal.intent?.save
+                      ? "Search all openings, save your favourites and apply for free. We’ll take you back to your search."
+                      : modal.to === "setup"
+                        ? "Create an account to find a job or hire talent. You can use both profiles with one account."
+                        : ["talent", "post"].includes(modal.to)
+                          ? "Sign in to create your hiring profile and find talent."
+                          : "Sign in to save jobs, manage your profile and check your invitations."}
               </p>
               <button
                 className="btn outline fullbtn"
@@ -578,7 +575,7 @@ function App() {
                         })
                       }
                     >
-                      {r ? "Recruiter" : "Job seeker"} demo <ArrowRight />
+                      {r ? "Recruiter" : "Job seeker"} demo
                     </button>
                   ))}
                 </>
@@ -641,7 +638,7 @@ function App() {
                   disabled={busy}
                   onClick={beginTrial}
                 >
-                  Start free trial, no card <ArrowRight />
+                  Start free trial, no card
                 </button>
               </>
             )}
@@ -683,8 +680,7 @@ function App() {
                     ? "Continue to OnePay"
                     : info.billing
                       ? "Continue to Stripe"
-                      : "Online payments opening soon"}{" "}
-                <ArrowRight />
+                      : "Online payments opening soon"}
               </button>
             </>
           )}
@@ -724,13 +720,26 @@ function App() {
     </>
   );
 }
-function SearchBox({ params = new URLSearchParams() }) {
+function SearchBox({
+  params = new URLSearchParams(),
+  navigate = link,
+  previewRegion,
+}) {
+  const preview = previewRegion !== undefined;
   return (
     <form
       className="search"
+      role="search"
+      aria-label="Search jobs"
       onSubmit={(e) => {
         e.preventDefault();
         const search = new URLSearchParams(form(e));
+        if (previewRegion && !search.get("location")?.trim()) {
+          search.set("region", previewRegion);
+        }
+        for (const k of ["mode", "type"]) {
+          if (!search.get(k)) search.delete(k);
+        }
         for (const k of ["region", "company", "type", "mode", "scope"])
           if (params.get(k)) search.set(k, params.get(k));
         for (const k of ["q", "location"]) {
@@ -748,7 +757,7 @@ function SearchBox({ params = new URLSearchParams() }) {
             search.delete("scope");
           }
         }
-        link("jobs?" + search);
+        navigate(search.size ? "jobs?" + search : "jobs");
       }}
     >
       <label>
@@ -756,22 +765,39 @@ function SearchBox({ params = new URLSearchParams() }) {
         <input
           name="q"
           aria-label="Job title, keyword or company"
-          placeholder="Job title, keyword or company"
+          placeholder={
+            preview ? "Job title or company" : "Job title, keyword or company"
+          }
           defaultValue={params.get("q") || ""}
         />
       </label>
       <label>
         <MapPin />
         <input
-          aria-label="City or remote"
-          placeholder="City, country or remote"
+          aria-label="City, country or remote"
+          placeholder={preview ? "City or country" : "City, country or remote"}
           name="location"
           defaultValue={params.get("location") || ""}
         />
       </label>
-      <button className="btn primary">
-        Search jobs <ArrowRight />
-      </button>
+      {preview && (
+        <div className="search-filters">
+          {[
+            ["type", "Job type", types],
+            ["mode", "Workplace", modes],
+          ].map(([name, label, options]) => (
+            <div key={name}>
+              <select name={name} aria-label={label} defaultValue="">
+                <option value="">{label}</option>
+                {options.map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
+      )}
+      <button className="btn primary">Search jobs</button>
     </form>
   );
 }
@@ -807,55 +833,42 @@ function ResumeArt() {
 function Home({ c }) {
   return (
     <>
-      <section className="hero">
+      <section className="hero cv-hero">
         <h1>
-          <em>Handpick</em> a job <br />
-          that fits your life.
+          Let companies
+          <br />
+          <em>Handpick</em> you.
         </h1>
         <p>
-          Search local and remote jobs for free.{" "}
-          <span>
-            Make your profile visible so recruiters can reach out first.
-          </span>
+          AI can make it easier to apply and harder to stand out. On Handpick,
+          it helps recruiters worldwide find you for the work you do best.
         </p>
-        <SearchBox />
-        <div className="popular">
-          Popular{" "}
-          {[
-            "Sri Lanka",
-            "India",
-            "Gulf countries",
-            "Canada",
-            "USA",
-            "Remote",
-            "IT jobs",
-          ].map((v) => (
-            <a
-              key={v}
-              href={
-                "#jobs?" +
-                {
-                  "Sri Lanka": "region=lk",
-                  India: "region=in",
-                  "Gulf countries": "region=gulf",
-                  Canada: "region=ca",
-                  USA: "region=us",
-                  Remote: "mode=Remote",
-                  "IT jobs": "q=IT",
-                }[v]
-              }
-            >
-              {v}
-            </a>
-          ))}
+        <div className="cv-actions">
+          <button className="btn primary" onClick={c.join}>
+            {c.u?.role
+              ? "Edit my profile"
+              : c.u
+                ? "Create my profile"
+                : "Join with us"}
+          </button>
+          <button
+            className="btn outline"
+            onClick={() => {
+              const section = document.getElementById("latest-jobs");
+              section.focus({ preventScroll: true });
+              section.scrollIntoView({ behavior: scrollBehavior() });
+            }}
+          >
+            See latest jobs
+          </button>
         </div>
       </section>
       <div className="features">
         {[
           [
             "profile",
-            "Upload your resume",
-            "Get discovered by recruiters",
+            c.u?.role ? "Edit my profile" : "Create a free profile",
+            "Choose when recruiters can find you",
             "upload",
           ],
           [
@@ -875,29 +888,246 @@ function Home({ c }) {
             key={url}
             ref={reveal}
             className={"feature " + pic + "Card"}
-            onClick={() => (url === "profile" ? c.open(url) : c.go(url))}
+            onClick={() => (url === "profile" ? c.join() : c.go(url))}
           >
             {pic === "art" ? (
               <ResumeArt />
             ) : (
               <img src={"/" + pic + ".webp"} alt="" />
             )}
-            {pic === "upload" && <UploadMotion />}
+            {pic === "upload" && <ProfileMotion />}
             {pic === "company" && <ReviewMotion />}
             <span className="caption">
               <span>
                 <b>{title}</b>
                 <small>{copy}</small>
               </span>
-              <i>
-                <ArrowUpRight />
-              </i>
             </span>
           </button>
         ))}
       </div>
-      <Jobs c={c} home />
+      <LatestJobs c={c} />
     </>
+  );
+}
+
+function GuestJobs({ c, query }) {
+  const params = new URLSearchParams(query);
+  const requested = params.get("region");
+  const country = Object.hasOwn(countries, requested)
+    ? requested
+    : regionCode(requested);
+  const description = [
+    params.get("q"),
+    params.get("company"),
+    params.get("type"),
+    params.get("mode"),
+    params.get("location"),
+    countries[country] || (country === "gulf" ? "Gulf countries" : ""),
+  ].filter(Boolean);
+  return (
+    <section className="guest-jobs inner">
+      <div className="guest-intro">
+        <h2>Find jobs</h2>
+        <p>
+          {description.length
+            ? "Log in for free to see results for “" +
+              description.join(" · ") +
+              "”."
+            : "Log in for free to browse every opening, save jobs and apply."}
+        </p>
+        <div className="guest-actions">
+          <button className="btn primary" onClick={() => c.profileFor(c.route)}>
+            Create a free profile
+          </button>
+          <button onClick={() => c.login(c.route)}>
+            Log in to see all jobs
+          </button>
+        </div>
+      </div>
+      <LatestJobs
+        key={query}
+        c={c}
+        initial={params.get("scope") === "worldwide" ? "world" : country}
+      />
+    </section>
+  );
+}
+
+function savedCountry() {
+  try {
+    return localStorage.getItem("handpick-country") || "";
+  } catch {
+    return "";
+  }
+}
+function rememberCountry(code) {
+  try {
+    localStorage.setItem("handpick-country", code);
+  } catch {}
+}
+function localCountry(c) {
+  return preferCountry(
+    c.u?.location || c.u?.recruiter?.location,
+    Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
+}
+
+function LatestJobs({ c, initial }) {
+  const [manual, select] = state(() => {
+    const chosen = initial || savedCountry();
+    return chosen === "world" || Object.hasOwn(countries, chosen) ? chosen : "";
+  });
+  const region = manual === "world" ? "" : manual || localCountry(c);
+  const [result, setResult] = state(null);
+  const [attempt, retry] = state(0);
+  const [error, setError] = state("");
+  const browse = (target) => (c.u ? c.go(target) : c.login(target));
+  const all = region
+    ? "jobs?region=" + region
+    : "jobs?mode=Remote&scope=worldwide";
+  const data = result?.region === region ? result : null;
+  const accountReady = c.version > 0;
+  effect(() => {
+    if (!accountReady) return;
+    let active = true;
+    setError("");
+    api("jobs?preview=1&region=" + region)
+      .then(({ jobs, total, worldwideTotal }) => {
+        if (active) setResult({ region, jobs, total, worldwideTotal });
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accountReady, region, attempt, c.u?.id]);
+  return (
+    <section
+      id="latest-jobs"
+      className="jobs latest-preview"
+      tabIndex={-1}
+      aria-labelledby="latest-title"
+    >
+      <div className="row heading">
+        <h2 id="latest-title">
+          {region ? "Latest jobs" : "Latest worldwide remote jobs"}
+        </h2>
+        <label className="preference">
+          <MapPin size={17} />
+          <span>
+            {countries[region] ||
+              (manual === "world" ? "Worldwide remote" : "Choose country")}
+          </span>
+          <select
+            aria-label="Country for latest jobs"
+            value={manual}
+            onChange={(e) => {
+              select(e.target.value);
+              rememberCountry(e.target.value);
+            }}
+          >
+            <option value="">
+              Automatic · {countries[localCountry(c)] || "Worldwide remote"}
+            </option>
+            <option value="world">Worldwide remote</option>
+            {Object.entries(countries).map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <SearchBox navigate={browse} previewRegion={region} />
+      {error ? (
+        <div className="empty">
+          <p role="alert">{error}</p>
+          <button className="btn" onClick={() => retry(attempt + 1)}>
+            Try again
+          </button>
+        </div>
+      ) : !data ? (
+        <p role="status">Loading the latest jobs…</p>
+      ) : data.jobs.length ? (
+        <LatestJobRows
+          key={region}
+          jobs={data.jobs}
+          renderJob={(j, compact) => (
+            <Job key={j.id} j={j} c={c} compact={compact} />
+          )}
+        />
+      ) : (
+        <p role="status" className="empty">
+          No new openings{" "}
+          {region ? "in " + countries[region] : "open worldwide"} right now. Try
+          another country.
+        </p>
+      )}
+      {data && (
+        <div className="more-jobs">
+          <button
+            className={c.u?.role ? "btn outline" : "btn primary"}
+            onClick={() => c.profileFor(data.total ? all : "jobs")}
+          >
+            View more jobs
+          </button>
+          {!c.u?.role && (
+            <p className="more-profile">
+              Create a free profile to see more jobs and read full descriptions.
+            </p>
+          )}
+          {Number.isInteger(data.worldwideTotal) && (
+            <small>
+              <span>
+                {data.total.toLocaleString("en-US")}{" "}
+                {data.total === 1 ? "job" : "jobs"}{" "}
+                {region
+                  ? "in " +
+                    (["us", "ae"].includes(region) ? "the " : "") +
+                    countries[region]
+                  : "open worldwide"}
+              </span>
+              <button
+                className="worldwide-jobs"
+                onClick={() => c.profileFor("jobs")}
+              >
+                {data.worldwideTotal.toLocaleString("en-US")}{" "}
+                {data.worldwideTotal === 1 ? "job" : "jobs"} across all
+                locations
+              </button>
+            </small>
+          )}
+        </div>
+      )}
+      <div className="popular">
+        Popular
+        {[
+          ["Sri Lanka", "region=lk"],
+          ["India", "region=in"],
+          ["Gulf countries", "region=gulf"],
+          ["Canada", "region=ca"],
+          ["USA", "region=us"],
+          ["Remote", "mode=Remote"],
+          ["IT jobs", "q=IT"],
+        ].map(([label, filter]) => (
+          <a
+            key={filter}
+            href={"#jobs?" + filter}
+            onClick={(e) => {
+              if (c.u || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+                return;
+              e.preventDefault();
+              browse("jobs?" + filter);
+            }}
+          >
+            {label}
+          </a>
+        ))}
+        <a href="#locations">All countries</a>
+      </div>
+    </section>
   );
 }
 function Preference({ value, suggested, onChange }) {
@@ -908,7 +1138,6 @@ function Preference({ value, suggested, onChange }) {
       <span>
         {countries[code] ? countries[code] + " first" : "Newest worldwide"}
       </span>
-      <ChevronDown size={16} />
       <select
         aria-label="Prioritize jobs by country"
         value={value}
@@ -927,7 +1156,7 @@ function Preference({ value, suggested, onChange }) {
     </label>
   );
 }
-function Jobs({ c, query, home }) {
+function Jobs({ c, query }) {
   const params = new URLSearchParams(query);
   const region = params.get("region") || "";
   const mode = params.get("mode") || "";
@@ -949,17 +1178,8 @@ function Jobs({ c, query, home }) {
     link(params.size ? "jobs?" + params : "jobs");
   }
   const selectRegion = (code) => updateFilter("region", code);
-  const [preference, setPreference] = state(() => {
-    try {
-      return localStorage.getItem("handpick-country") || "";
-    } catch {
-      return "";
-    }
-  });
-  const suggested = preferCountry(
-    c.u?.location || c.u?.recruiter?.location,
-    Intl.DateTimeFormat().resolvedOptions().timeZone,
-  );
+  const [preference, setPreference] = state(savedCountry);
+  const suggested = localCountry(c);
   const customSearch = !!(
     anywhere ||
     region ||
@@ -968,8 +1188,6 @@ function Jobs({ c, query, home }) {
   );
   const prefer = customSearch ? "" : preference || suggested;
   const [loading, setLoading] = state(false);
-  const grid = ref(null),
-    pendingRow = ref(null);
   const priority = !customSearch && (
     <Preference
       value={preference}
@@ -977,9 +1195,7 @@ function Jobs({ c, query, home }) {
       onChange={(code) => {
         move(0);
         setPreference(code);
-        try {
-          localStorage.setItem("handpick-country", code);
-        } catch {}
+        rememberCountry(code);
       }}
     />
   );
@@ -990,173 +1206,131 @@ function Jobs({ c, query, home }) {
     const search = new URLSearchParams({
       ...Object.fromEntries(params),
       prefer,
-      offset: home ? 0 : offset,
+      offset,
     });
+    search.delete("preview");
     setLoading(true);
     api("jobs?" + search)
-      .then((d) => active && fill({ ...d, prefer, next: d.jobs.length }))
-      .catch((e) => c.say(e.message))
+      .then((d) => active && fill(d))
+      .catch((e) => active && c.say(e.message))
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [query, home ? 0 : offset, prefer, home ? 0 : c.version]);
-  effect(() => {
-    const index = pendingRow.current;
-    if (index === null) return;
-    pendingRow.current = null;
-    const first = grid.current?.children[index];
-    if (!first) return;
-    const { top } = first.getBoundingClientRect();
-    if (top < innerHeight && top > 0)
-      first.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-  }, [data]);
-  async function loadMore() {
-    if (loading) return;
-    setLoading(true);
-    try {
-      const result = await api(
-        "jobs?" + new URLSearchParams({ prefer, offset: data.next }),
-      );
-      pendingRow.current = data.jobs.length;
-      fill((old) => {
-        if (old?.prefer !== prefer) return old;
-        const ids = new Set(old.jobs.map((j) => j.id));
-        return {
-          ...old,
-          total: result.total,
-          jobs: [...old.jobs, ...result.jobs.filter((j) => !ids.has(j.id))],
-          next: old.next + result.jobs.length,
-        };
-      });
-    } catch (e) {
-      c.say(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }
+  }, [query, offset, prefer, c.version]);
   return (
-    <section className={"jobs " + (home ? "" : "inner")}>
-      {!home && (
-        <>
-          <h2>
-            {params.get("company")
-              ? "Jobs at " + params.get("company")
-              : "Find jobs"}
-          </h2>
-          <SearchBox params={params} />
-          <div className="regions">
-            {[
-              ["", "All locations"],
-              ["lk", "Sri Lanka"],
-              ["in", "India"],
-              ["gulf", "Gulf countries"],
-              ["ca", "Canada"],
-              ["us", "USA"],
-            ].map(([code, name]) => (
-              <button
-                key={code}
-                aria-pressed={region === code}
-                onClick={() => selectRegion(code)}
-              >
-                {name}
-              </button>
-            ))}
-            <select
-              value={gulf.includes(region) ? region : ""}
-              aria-label="Gulf country"
-              onChange={(e) => selectRegion(e.target.value || "gulf")}
-            >
-              <option value="">Select Gulf country</option>
-              {gulf.map((k) => (
-                <option key={k} value={k}>
-                  {countries[k]}
-                </option>
-              ))}
-            </select>
-            <button
-              className="remote-filter"
-              aria-pressed={mode === "Remote"}
-              onClick={() =>
-                updateFilter("mode", mode === "Remote" ? "" : "Remote")
-              }
-            >
-              <Globe2 size={16} /> Remote only
-            </button>
+    <section className="jobs inner">
+      <div className="row find-heading">
+        <h2>
+          {params.get("company")
+            ? "Jobs at " + params.get("company")
+            : "Find jobs"}
+        </h2>
+        {c.u.role ? (
+          <a className="btn outline" href="#account?matches=1">
+            Jobs for you
+          </a>
+        ) : (
+          <button className="btn primary" onClick={() => c.profileFor(c.route)}>
+            Create a free profile
+          </button>
+        )}
+      </div>
+      <SearchBox params={params} />
+      <div className="regions">
+        {[
+          ["", "All locations"],
+          ["lk", "Sri Lanka"],
+          ["in", "India"],
+          ["gulf", "Gulf countries"],
+          ["ca", "Canada"],
+          ["us", "USA"],
+        ].map(([code, name]) => (
+          <button
+            key={code}
+            aria-pressed={region === code}
+            onClick={() => selectRegion(code)}
+          >
+            {name}
+          </button>
+        ))}
+        <select
+          value={countries[region] ? region : ""}
+          aria-label="Filter by country"
+          onChange={(e) => selectRegion(e.target.value)}
+        >
+          <option value="">Select a country</option>
+          {Object.keys(countries).map((k) => (
+            <option key={k} value={k}>
+              {countries[k]}
+            </option>
+          ))}
+        </select>
+        <button
+          className="remote-filter"
+          aria-pressed={mode === "Remote"}
+          onClick={() =>
+            updateFilter("mode", mode === "Remote" ? "" : "Remote")
+          }
+        >
+          <Globe2 size={16} /> Remote only
+        </button>
+      </div>
+      {mode === "Remote" && (
+        <div className="remote-explainer">
+          <div>
+            <strong>{anywhere ? "Work from anywhere" : "Remote jobs"}</strong>
+            <p>
+              {anywhere
+                ? "These listings specify worldwide eligibility. Check each role for time zone and work authorization requirements."
+                : "Some employers hire remotely only in certain countries. Check the location on each listing."}
+            </p>
           </div>
-          {mode === "Remote" && (
-            <div className="remote-explainer">
-              <div>
-                <strong>
-                  {anywhere ? "Work from anywhere" : "Remote jobs"}
-                </strong>
-                <p>
-                  {anywhere
-                    ? "These listings specify worldwide eligibility. Check each role for time zone and work authorization requirements."
-                    : "Some employers hire remotely only in certain countries. Check the location on each listing."}
-                </p>
-              </div>
-              <button
-                className="btn outline"
-                onClick={() =>
-                  updateFilter("scope", anywhere ? "" : "worldwide")
-                }
-              >
-                {anywhere ? "See all remote jobs" : "Work from anywhere"}
-                <ArrowRight />
-              </button>
-            </div>
-          )}
-        </>
+          <button
+            className="btn outline"
+            onClick={() => updateFilter("scope", anywhere ? "" : "worldwide")}
+          >
+            {anywhere ? "See all remote jobs" : "Work from anywhere"}
+          </button>
+        </div>
       )}
       <div className="row heading">
         <h2>
-          {home
-            ? "Latest jobs"
-            : data
-              ? data.total.toLocaleString("en-US") +
-                (data.category === "IT" ? " open IT role" : " open role") +
-                (data.total === 1 ? "" : "s")
-              : "Searching…"}
+          {data && !loading
+            ? data.total.toLocaleString("en-US") +
+              (data.category === "IT" ? " open IT role" : " open role") +
+              (data.total === 1 ? "" : "s")
+            : "Searching…"}
         </h2>
-        {home ? (
-          <div className="row latest-tools">
-            {priority}
-            <a className="btn outline" href="#jobs">
-              View all jobs <ArrowUpRight />
-            </a>
-          </div>
-        ) : (
-          <div className="row filters">
-            {priority}
-            {[modes, types].map((vals, i) => {
-              let k = i ? "type" : "mode";
-              return (
-                <select
-                  name={k}
-                  aria-label={i ? "Job type" : "Workplace"}
-                  key={k}
-                  value={params.get(k) || ""}
-                  onChange={(e) => updateFilter(k, e.target.value)}
-                >
-                  <option value="">
-                    {i ? "All job types" : "All workplaces"}
-                  </option>
-                  {vals.map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </select>
-              );
-            })}
-          </div>
-        )}
+        <div className="row filters">
+          {priority}
+          {[modes, types].map((vals, i) => {
+            let k = i ? "type" : "mode";
+            return (
+              <select
+                name={k}
+                aria-label={i ? "Job type" : "Workplace"}
+                key={k}
+                value={params.get(k) || ""}
+                onChange={(e) => updateFilter(k, e.target.value)}
+              >
+                <option value="">
+                  {i ? "All job types" : "All workplaces"}
+                </option>
+                {vals.map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+            );
+          })}
+        </div>
       </div>
       {data && (
         <>
           {!!data.jobs.length ? (
-            <div className="jobgrid" ref={grid}>
+            <div className="jobgrid">
               {data.jobs.map((j) => (
                 <Job key={j.id} j={j} c={c} />
               ))}
@@ -1176,31 +1350,26 @@ function Jobs({ c, query, home }) {
               </button>
             </div>
           )}
-          {home && data.total > data.next && (
-            <div className="more-jobs">
-              <button
-                className="btn outline"
-                disabled={loading}
-                onClick={loadMore}
-              >
-                <Plus size={18} />
-                {loading ? "Loading…" : "Show more jobs"}
+          <Pager
+            offset={offset}
+            move={(n) => {
+              move(n);
+              window.scrollTo({ top: 0, behavior: scrollBehavior() });
+            }}
+            more={data.total > offset + 12}
+          />
+          {!c.u.role && (
+            <aside className="job-profile-prompt">
+              <div>
+                <strong>Let the right jobs find you.</strong>
+                <p>
+                  Get personal matches and read every job description in full.
+                </p>
+              </div>
+              <button className="btn" onClick={() => c.profileFor(c.route)}>
+                Create my free profile
               </button>
-              <small aria-live="polite">
-                Showing {data.jobs.length} of{" "}
-                {data.total.toLocaleString("en-US")} jobs
-              </small>
-            </div>
-          )}
-          {!home && (
-            <Pager
-              offset={offset}
-              move={(n) => {
-                move(n);
-                window.scrollTo({ top: 0, behavior: scrollBehavior() });
-              }}
-              more={data.total > offset + 12}
-            />
+            </aside>
           )}
         </>
       )}
@@ -1218,7 +1387,7 @@ function Pager({ offset, move, more }) {
         )}
         {more && (
           <button className="btn" onClick={() => move(offset + 12)}>
-            Next <ArrowRight />
+            Next
           </button>
         )}
       </div>
@@ -1253,20 +1422,24 @@ function Save({ c, j }) {
     </button>
   );
 }
-function Job({ c, j }) {
+function Job({ c, j, compact = false }) {
   return (
-    <article className="job listing" ref={reveal} onPointerDown={pressCard}>
+    <article
+      className="job listing"
+      ref={compact ? undefined : reveal}
+      onPointerDown={pressCard}
+    >
       <div className="row">
         <JobBadge job={j} />
-        <span>
-          {j.owner || j.applyUrl ? (
+        <span title={compact ? j.company : undefined}>
+          {j.owner || j.sourceKey || j.shareKey ? (
             <a className="employer-profile" href={companyLink(j.company)}>
               {j.company}
             </a>
           ) : (
             j.company
           )}
-          {j.applyUrl ? (
+          {j.sourceKey || j.shareKey ? (
             <small>
               {new Date(j.created).toLocaleDateString("en-GB", {
                 day: "numeric",
@@ -1282,14 +1455,22 @@ function Job({ c, j }) {
       </div>
       <button
         className="jobtitle"
+        title={compact ? j.title : undefined}
         onClick={() => c.show({ kind: "job", job: j })}
       >
         {j.title}
       </button>
       <p>
-        {j.location} · {j.mode}
+        {j.location}
+        {j.mode && j.mode !== "See listing" && " · " + j.mode}
       </p>
-      {j.applyUrl && (j.description || j.skills) && (
+      {j.reasons?.length > 0 && (
+        <div className="profile-reasons">
+          <Check size={15} />
+          {j.reasons.join(" · ")}
+        </div>
+      )}
+      {!compact && !j.reasons && j.sourceKey && (j.description || j.skills) && (
         <div className="specialty">
           {[j.description, j.skills?.split(" · ")[0]]
             .filter(Boolean)
@@ -1298,12 +1479,12 @@ function Job({ c, j }) {
       )}
       <div className="row">
         <small className="tag">{j.type}</small>
-        {j.applyUrl ? (
+        {j.sourceKey ? (
           <button
             className="outbound"
             onClick={() => c.show({ kind: "job", job: j })}
           >
-            {j.active ? "View details" : "Closed"} <ArrowRight size={16} />
+            {j.active ? "View details" : "Closed"}
           </button>
         ) : (
           <b>{j.salary}</b>
@@ -1312,21 +1493,47 @@ function Job({ c, j }) {
     </article>
   );
 }
+function JobDescription({ c, j, limited, children }) {
+  if (!limited) return children;
+  const target = c.route.startsWith("job?")
+    ? c.route
+    : j.shareKey
+      ? "job?ref=" + j.shareKey
+      : "job?id=" + j.id;
+  return (
+    <>
+      <div className="description-preview">{children}</div>
+      <div className="unlock-description">
+        <button
+          className="btn primary"
+          aria-label="Connect with us to read the full job description"
+          onClick={() => c.profileFor(target)}
+        >
+          Connect with us
+        </button>
+      </div>
+    </>
+  );
+}
 function ListingDetail({ c, j }) {
   const [data, fill] = state(null),
     [retry, again] = state(0);
+  const closed = !j.active || data?.closed;
+  const needsProfile = !closed && !c.u?.role;
   effect(() => {
     let active = true;
     fill(null);
     if (j.active)
-      api("job/" + j.id + "/details")
+      api(
+        "job/" + j.id + "/details?ref=" + encodeURIComponent(j.shareKey || ""),
+      )
         .then((d) => active && fill(d))
         .catch(() => active && fill({ unavailable: true }));
     else fill({ closed: true });
     return () => {
       active = false;
     };
-  }, [j.id, retry]);
+  }, [j.id, retry, c.u?.role]);
   const date = (n) =>
     new Date(n).toLocaleDateString("en-GB", {
       day: "numeric",
@@ -1349,6 +1556,7 @@ function ListingDetail({ c, j }) {
             </a>
             <small>Posted {date(j.created)}</small>
           </div>
+          {needsProfile && <Save c={c} j={j} />}
         </div>
         <h2>{j.title}</h2>
         <div className="facts">
@@ -1408,38 +1616,41 @@ function ListingDetail({ c, j }) {
             for updates.
           </p>
         )}
-        {data?.sections?.map(({ title, text }, i) => (
-          <section className="jobcopy" key={i}>
-            <h3>{title}</h3>
-            {text.split(/\n{2,}/).map((part, n) => (
-              <p dir="auto" key={n}>
-                {part}
-              </p>
-            ))}
-          </section>
-        ))}
-        {!!j.active && !data?.closed && (
-          <OfferChoice external c={c} api={api} />
-        )}
+        <JobDescription c={c} j={j} limited={needsProfile}>
+          {data?.sections?.map(({ title, text }, i) => (
+            <section className="jobcopy" key={i}>
+              <h3>{title}</h3>
+              {text.split(/\n{2,}/).map((part, n) => (
+                <p dir="auto" key={n}>
+                  {part}
+                </p>
+              ))}
+            </section>
+          ))}
+        </JobDescription>
+        {!needsProfile && !closed && <OfferChoice external c={c} api={api} />}
       </div>
-      <div className="detailbar">
-        <Save c={c} j={j} />
-        {!data?.closed && !!j.active ? (
-          <a
-            className="btn primary"
-            href={j.applyUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {j.feed === "Jobicy:remote"
-              ? "Apply externally"
-              : "Apply on employer site"}{" "}
-            <ArrowUpRight />
-          </a>
-        ) : (
-          <b>Listing closed</b>
-        )}
-      </div>
+      {!needsProfile && (
+        <div className="detailbar">
+          <Save c={c} j={j} />
+          {closed ? (
+            <b>Listing closed</b>
+          ) : (
+            j.applyUrl && (
+              <a
+                className="btn primary"
+                href={j.applyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {j.feed === "Jobicy:remote" || j.feed === "ITPro:lk"
+                  ? "Apply externally"
+                  : "Apply on employer site"}
+              </a>
+            )
+          )}
+        </div>
+      )}
     </article>
   );
 }
@@ -1451,7 +1662,7 @@ function JobApplication({ c, j }) {
   let applied = acted(c, j, "apply");
   const published = !!(j.owner || j.shareKey),
     mine = !!j.mine || (!!j.owner && j.owner === c.u?.id);
-  if (j.applyUrl) return <ListingDetail c={c} j={j} />;
+  if (j.sourceKey) return <ListingDetail c={c} j={j} />;
 
   return (
     <>
@@ -1498,7 +1709,9 @@ function JobApplication({ c, j }) {
         </p>
       )}
       <hr />
-      <p className="pre">{j.description}</p>
+      <JobDescription c={c} j={j} limited={j.descriptionLimited}>
+        <p className="pre">{j.description}</p>
+      </JobDescription>
       <h3>Skills</h3>
       <p>{j.skills}</p>
       {j.shareKey && !!j.active && !c.route.startsWith("job?") && (
@@ -1555,8 +1768,7 @@ function JobApplication({ c, j }) {
                     ? "Sign in to apply"
                     : !c.u.role
                       ? "Complete profile to apply"
-                      : "Submit application"}{" "}
-              <ArrowRight />
+                      : "Submit application"}
             </button>
             {!!j.active && <Save c={c} j={j} />}
           </div>
@@ -1592,15 +1804,13 @@ function Setup({ c }) {
           <BriefcaseBusiness />
           <b>{c.u.role ? "My job seeker profile" : "Job seeker"}</b>
           <span>
-            Find work, share your resume and get discovered by recruiters.
+            Share your skills, explore jobs and connect with recruiters.
           </span>
-          <ArrowRight />
         </button>
         <button onClick={() => choose("recruiter")}>
           <Users />
           <b>Handpick Talent</b>
           <span>Build a company profile, post jobs and invite candidates.</span>
-          <ArrowRight />
         </button>
       </div>
       <button
@@ -1622,7 +1832,6 @@ function Step() {
   return (
     <div className="row heading">
       <a href="#setup" className="row">
-        <ArrowLeft size={17} />
         Change profile type
       </a>
       <span className="eyebrow">Step 2 of 2</span>
@@ -1695,7 +1904,6 @@ function Recruiter({ c }) {
         </small>
         <button className="btn full" disabled={c.busy}>
           {r ? "Save changes" : "Save profile"}
-          <ArrowRight />
         </button>
       </form>
     </section>
@@ -1703,6 +1911,7 @@ function Recruiter({ c }) {
 }
 function Profile({ c, query }) {
   const params = new URLSearchParams(query);
+  const returnTo = jobDestination(params.get("returnTo"));
   effect(() => {
     if (params.has("review") && c.u.role)
       c.run(async () => {
@@ -1710,18 +1919,19 @@ function Profile({ c, query }) {
         c.show({ kind: "job", job });
       });
   }, [query]);
-  const u = c.u,
-    [remove, set] = state(false);
-  const [picture, setPicture] = state(undefined);
-  const [linkedin, setLinkedin] = state(u.linkedin || "");
-  function submit(e) {
+  const u = c.u;
+  const joining =
+    !u.role &&
+    !params.has("job") &&
+    !stored("nextStep")?.to?.startsWith("profile?job=");
+  function submit(e, { career, picture, remove, linkedin }) {
     e.preventDefault();
     const b = form(e);
     if (linkedin.trim() && !linkedinProfile(linkedin))
       return c.say(linkedinHint);
     c.run(async () => {
       let pdf;
-      if (b.file.size) {
+      if (b.file?.size) {
         if (b.file.size > 5242880) throw Error("Choose a PDF under 5 MB.");
         pdf = await new Promise((ok, fail) => {
           let reader = new FileReader();
@@ -1732,6 +1942,7 @@ function Profile({ c, query }) {
       }
       await api("profile", {
         ...b,
+        career,
         pdf,
         photo: picture,
         linkedin: linkedin.trim(),
@@ -1742,288 +1953,91 @@ function Profile({ c, query }) {
       });
       if (params.has("new")) return c.created("seeker");
       await c.refresh();
+      if (returnTo) {
+        c.go(returnTo);
+        c.say("Profile saved.");
+        return;
+      }
       const job = new URLSearchParams(query).get("job");
       if (job) {
         const j = await api("job/" + job);
         c.show({ kind: "job", job: j });
         c.say("Profile saved. Review and submit your application.");
       } else {
-        c.go("account");
+        c.go("account?matches=1");
         c.say("Profile saved.");
       }
     });
   }
   return (
-    <section className="narrow">
+    <section className="candidate-form">
       {params.has("new") && <Step />}
-      <h2>Your candidate profile</h2>
-      <p>Give recruiters a way to find you, even when you’re not applying.</p>
-      <form className="gridform" onSubmit={submit}>
-        <ProfilePhoto
-          Modal={Modal}
-          photo={picture === undefined ? photoURL(u) : picture}
-          onChange={setPicture}
-        />
-        <Field label="Full name" name="name" defaultValue={u.name} required />
-        <Field
-          label="Job title"
-          name="role"
-          defaultValue={u.role}
-          required
-          placeholder="e.g. Product designer"
-        />
-        <Field
-          label="Location"
-          name="location"
-          defaultValue={u.location}
-          required
-        />
-        <Field label="Contact email" value={u.email} readOnly />
-        <LinkedInField value={linkedin} change={setLinkedin} />
-        <Field
-          label="Skills"
-          name="skills"
-          area={3}
-          span
-          maxLength={400}
-          defaultValue={u.skills}
-          placeholder="Research, Figma, usability testing"
-          required
-        />
-        <div className="full">
-          <Field
-            label="Relevant work experience (optional)"
-            area={3}
-            maxLength={1200}
-            name="experience"
-            defaultValue={u.experience || ""}
-            placeholder="Describe your work, projects and results."
-          />
-        </div>
-        <Field
-          label="Years in this field (optional)"
-          type="number"
-          min="0"
-          max="80"
-          name="years"
-          defaultValue={u.years ?? ""}
-          placeholder="e.g. 4"
-        />
-        <div className="payfield">
-          <Field
-            label="Expected pay per month (optional)"
-            name="expected"
-            type="number"
-            min="1"
-            max="1000000000"
-            defaultValue={u.expected ?? ""}
-            placeholder="Amount"
-          />
-          <Field
-            label="Currency"
-            name="currency"
-            list={currencies}
-            defaultValue={u.currency || "LKR"}
-          />
-        </div>
-        <div className="full">
-          {!!u.hasFile && !remove && (
-            <p>
-              <a href={"/api/file/" + u.id}>Current resume</a> ·{" "}
-              <button type="button" onClick={() => set(true)}>
-                Remove
-              </button>
-            </p>
-          )}
-          <Field
-            label="Upload your resume · PDF up to 5 MB"
-            name="file"
-            type="file"
-            accept="application/pdf"
-          />
-        </div>
-        <label className="consent full hp-alert-choice">
-          <input
-            type="checkbox"
-            name="emailAlerts"
-            defaultChecked={!!c.info.alerts?.enabled}
-          />
-          <span>
-            <b>Email me matching jobs</b>
-            <AlertNote c={c} />
-          </span>
-        </label>
-        <label className="consent full">
-          <input type="checkbox" name="visible" defaultChecked={!!u.visible} />
-          Allow subscribed recruiters to find my profile, see my email, download
-          my resume and send me invitations. I can switch this off anytime.
-        </label>
-        {c.info.aiReview && (
-          <label className="consent full">
-            <input
-              type="checkbox"
-              name="aiConsent"
-              defaultChecked={!!u.aiConsent}
-            />
-            <span>
-              <b>Let AI read my resume for job matches</b>
-              <br />
-              Sends my profile and resume text to OpenAI, without my contact
-              details, when a recruiter compares candidates. A person makes the
-              decision. Optional, and I can switch it off anytime.
-            </span>
-          </label>
-        )}
-        <small className="full">
-          Your picture and LinkedIn link are shared with employers you apply to
-          and recruiters who can see your profile. Employers you apply to and
-          recruiters with discovery access can use local AI to compare skills
-          and resume text with job requirements. They can also see the
-          experience and expected pay you share and compare your city with the
-          workplace.{" "}
-          <a
-            className="accent"
-            target="_blank"
-            rel="noopener noreferrer"
-            href="#privacy"
-          >
-            Privacy policy
-          </a>
-        </small>
-        <button className="btn full" disabled={c.busy}>
-          Save profile <Check />
-        </button>
-      </form>
+      <CandidateEditor
+        c={c}
+        joining={joining}
+        submit={submit}
+        returnTo={returnTo}
+      />
     </section>
   );
 }
-function Pricing({ c, locked }) {
+function RecruiterPlan({ c }) {
   const rate = c.info.recruiterRate;
-  const trial = c.u?.pro ? 0 : c.info.trialDays;
+  const { trialDays: trial, billing, privacy } = c.info;
   // Without a payment gateway, only the free trial can be started.
-  const closed = !!c.u?.recruiter && !c.u.pro && !trial && !c.info.billing;
-  const support = c.info.privacy?.email;
+  const closed = !trial && !billing;
   return (
     <section className="inner center">
-      <h2>{locked ? "Start hiring with Handpick" : "Simple pricing"}</h2>
-      <p>
-        {locked
-          ? "Post an opening or search the directory for your next hire."
-          : c.info.freeResumes
-            ? "Finding work is free. Resume downloads are free for now too."
-            : "Finding work is free. Pay only for a finished resume or a recruiting plan."}
-      </p>
-      {!!c.u?.trialEnds && (
+      <h2>Start hiring with Handpick</h2>
+      <p>Post an opening or search the directory for your next hire.</p>
+      {!!c.u.trialEnds && (
         <p className="trial-note" role="status">
-          {c.u.pro ? (
-            <>
-              <b>Your free trial runs until {shortDate(c.u.trialEnds)}.</b>{" "}
-              Nothing is charged when it ends.
-            </>
-          ) : (
-            <>
-              <b>Your free trial ended on {shortDate(c.u.trialEnds)}.</b>{" "}
-              Nothing was charged. Your hiring profile, shortlist and
-              invitations are saved.
-            </>
-          )}
-          {closed && (
+          <b>Your free trial ended on {shortDate(c.u.trialEnds)}.</b> Nothing
+          was charged. Your hiring profile, shortlist and invitations are saved.
+          {closed && " Paid plans are not open yet."}
+          {closed && privacy?.email && (
             <>
               {" "}
-              Paid plans are not open yet.
-              {support && (
-                <>
-                  {" "}
-                  To keep hiring, email{" "}
-                  <a href={"mailto:" + support}>{support}</a>.
-                </>
-              )}
+              To keep hiring, email{" "}
+              <a href={"mailto:" + privacy.email}>{privacy.email}</a>.
             </>
           )}
         </p>
       )}
-      <div className={locked ? "plans company-plan" : "plans"}>
-        {[
-          [
-            "Job seeker",
-            "$0",
-            "Free forever",
-            [
-              "Search, save and apply for jobs",
-              "Upload your own resume",
-              "Get discovered by recruiters",
-            ],
-            c.u?.role ? "Edit your profile" : "Create your profile",
-            "profile",
-          ],
-          [
-            "Resume builder",
-            "$" + (c.info.freeResumes ? 0 : pdfPriceUSD),
-            c.info.freeResumes
-              ? "Free for now · Later $" + pdfPriceUSD + " per resume version"
-              : "Per resume version",
-            [
-              layouts.length + " templates in five colors",
-              "AI writing assistant",
-              "PDF and Word with repeat downloads",
-            ],
-            "Build a resume",
-            "builder",
-          ],
-          [
-            "Recruiter",
-            rate ? "$" + rate.monthlyUSD : "Local rate",
-            rate
+      <div className="plans company-plan">
+        <article className="plan">
+          <h3>Recruiter</h3>
+          <h2>{rate ? "$" + rate.monthlyUSD : "Local rate"}</h2>
+          <p>
+            {rate
               ? "Per month · " +
                 rate.market +
                 (trial ? " · First " + trial + " days free, no card" : "")
-              : "Complete your hiring profile",
-            [
-              "Post jobs and share direct links",
-              "Find talent in the candidate directory",
-              "Invite talent and review applicants",
-            ],
-            c.u?.pro
-              ? "Company dashboard"
-              : c.u?.recruiter
-                ? trial
-                  ? "Start free trial"
-                  : closed
-                    ? "Paid plans open soon"
-                    : "Subscribe"
-                : "Create hiring profile",
-            c.u?.pro ? "company" : locked || "talent",
-          ],
-        ].map(([title, price, label, benefits, cta, url], i) =>
-          locked && i !== 2 ? null : (
-            <article className="plan" key={title}>
-              <h3>{title}</h3>
-              <h2>{price}</h2>
-              <p>{label}</p>
-              <hr />
-              {benefits.map((v) => (
-                <div className="row benefit" key={v}>
-                  <Check size={18} />
-                  {v}
-                </div>
-              ))}
-              <button
-                className="btn fullbtn"
-                disabled={i === 2 && closed}
-                onClick={() =>
-                  i === 1
-                    ? c.go(url)
-                    : i === 2 && c.u?.recruiter && !c.u.pro
-                      ? c.checkout("pro")
-                      : c.open(url)
-                }
-              >
-                {cta}
-                <ArrowUpRight />
-              </button>
-            </article>
-          ),
-        )}
+              : "Complete your hiring profile"}
+          </p>
+          <hr />
+          {[
+            "Post jobs and share direct links",
+            "Find talent in the candidate directory",
+            "Invite talent and review applicants",
+          ].map((benefit) => (
+            <div className="row benefit" key={benefit}>
+              <Check size={18} />
+              {benefit}
+            </div>
+          ))}
+          <button
+            className="btn fullbtn"
+            disabled={closed}
+            onClick={() => c.checkout("pro")}
+          >
+            {trial
+              ? "Start free trial"
+              : closed
+                ? "Paid plans open soon"
+                : "Subscribe"}
+          </button>
+        </article>
       </div>
       <p>
         All prices in USD. A paid recruiter plan renews monthly until canceled.
@@ -2031,33 +2045,17 @@ function Pricing({ c, locked }) {
           " New recruiters get " +
             trial +
             " days free with no card details. The trial ends by itself and never turns into a paid plan."}
-        {c.u.pro && !c.u.trialEnds && (
-          <span className="rate-context">
-            Recruiter pricing is for new subscriptions. Check your billing
-            account for your current rate.
-          </span>
-        )}
-        {c.u.recruiter && !c.u.pro && (
-          <span className="rate-context">
-            <MapPin size={15} />
-            Rate based on {c.u.recruiter.location}{" "}
-            <a href={locked ? "#recruiter?from=plan" : "#recruiter"}>
-              Edit company location
-            </a>
-          </span>
-        )}
-        {!c.u.recruiter && (
-          <span className="rate-context">
-            Your company location determines your rate when you create a hiring
-            profile.
-          </span>
-        )}
+        <span className="rate-context">
+          <MapPin size={15} /> Rate based on {c.u.recruiter.location}{" "}
+          <a href="#recruiter?from=plan">Edit company location</a>
+        </span>
       </p>
     </section>
   );
 }
-function Account({ c }) {
+function Account({ c, instant }) {
   const { u, info } = c;
+  const [resume, viewResume] = state(false);
   const end = async (endpoint) => {
     await api(endpoint, {});
     sessionStorage.clear();
@@ -2101,6 +2099,16 @@ function Account({ c }) {
         <a className="btn" href="#profile">
           {u.role ? "Edit profile" : "Create job seeker profile"}
         </a>
+        {!!u.role && (
+          <button className="btn outline" onClick={() => viewResume(true)}>
+            View digital resume
+          </button>
+        )}
+        {!!u.role && !instant && (
+          <a className="btn primary" href="#account?matches=1">
+            Find jobs for me
+          </a>
+        )}
         <a className="btn outline" href="#recruiter">
           {u.recruiter ? "Edit hiring profile" : "Create hiring profile"}
         </a>
@@ -2108,7 +2116,7 @@ function Account({ c }) {
           className="btn"
           href={u.recruiter ? site.talent + "#company" : site.talent}
         >
-          Handpick Talent <ArrowUpRight />
+          Handpick Talent
         </a>
         <a className="btn outline" href="#builder">
           Resume builder
@@ -2126,8 +2134,14 @@ function Account({ c }) {
       </div>
       {!!u.role && (
         <>
+          {resume && (
+            <Modal close={() => viewResume(false)}>
+              <DigitalResume person={u} />
+            </Modal>
+          )}
+          {instant && <ProfileJobs c={c} api={api} Job={Job} />}
           <EmailSettings c={c} api={api} />
-          <OfferPanel c={c} api={api} Job={Job} />
+          <OfferPanel c={c} api={api} Job={Job} settingsOnly={instant} />
         </>
       )}
       {info.downloads.length > 0 && (
@@ -2143,14 +2157,12 @@ function Account({ c }) {
                 className="btn outline"
                 href={"/api/download/" + d.id + "?format=pdf"}
               >
-                <Download size={16} />
                 PDF
               </a>
               <a
                 className="btn outline"
                 href={"/api/download/" + d.id + "?format=docx"}
               >
-                <Download size={16} />
                 Word
               </a>
             </div>
@@ -2398,7 +2410,6 @@ function Builder({ c }) {
       showGuide={(id) =>
         c.go("builder?guide=" + id + (editing ? "&edit=1" : ""))
       }
-      complete={complete(c.u)}
       free={c.info.freeResumes}
       useExample={loadExample}
       draft={d}
@@ -2413,7 +2424,6 @@ function Builder({ c }) {
         change={change}
         loadExample={loadExample}
         write={write}
-        complete={complete(c.u)}
         Preview={Preview}
         Modal={Modal}
         Field={Field}

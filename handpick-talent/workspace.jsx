@@ -1,17 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowUpRight,
   Bookmark,
   BriefcaseBusiness,
   Building2,
-  ChevronRight,
   CircleUserRound,
   House,
   LayoutDashboard,
   Menu,
   MessageSquareText,
-  PanelLeftClose,
-  PanelLeftOpen,
+  PanelLeft,
   Plus,
   Search,
   Send,
@@ -108,8 +105,7 @@ export default function Workspace({
               <strong>Demo workspace</strong>
               <p>Try the tools with sample jobs and candidates.</p>
               <a href={c.u ? site.jobs + "#talent" : "#signin"}>
-                {c.u?.recruiter ? "See plans" : "Start hiring"}{" "}
-                <ArrowUpRight size={15} />
+                {c.u?.recruiter ? "See plans" : "Start hiring"}
               </a>
             </div>
           )}
@@ -154,11 +150,7 @@ export default function Workspace({
             aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
             onClick={() => setCompact(!compact)}
           >
-            {compact ? (
-              <PanelLeftOpen size={19} />
-            ) : (
-              <PanelLeftClose size={19} />
-            )}
+            <PanelLeft size={19} />
           </button>
           <button
             className="work-mobile-toggle"
@@ -198,7 +190,10 @@ export default function Workspace({
                 {daysLeft > 1 ? daysLeft + " days left" : "last day"}.
               </b>{" "}
               It ends on {shortDate(trialEnds)} and nothing is charged.{" "}
-              <a href={site.jobs + "#pricing"}>See pricing</a>
+              {c.info.recruiterRate &&
+                "After that, a plan is $" +
+                  c.info.recruiterRate.monthlyUSD +
+                  " a month if you choose to subscribe."}
             </p>
           )}
           <div className="work-title">
@@ -207,7 +202,7 @@ export default function Workspace({
                 <a href={site.talent} aria-label="Back to Talent home">
                   Handpick Talent
                 </a>
-                <ChevronRight size={14} />
+                <span aria-hidden="true">/</span>
                 {title}
               </div>
               <h1>{tab === "overview" ? "Company dashboard" : title}</h1>
@@ -221,9 +216,7 @@ export default function Workspace({
           </div>
           {children}
           <div className="work-footer">
-            <a href={site.talent}>
-              Handpick Talent home <ArrowUpRight size={13} />
-            </a>
+            <a href={site.talent}>Handpick Talent home</a>
             <a href={site.jobs + "#privacy"}>Privacy policy</a>
             <a href={site.jobs + "#cookies"}>Cookies</a>
             <a href={site.jobs + "#terms"}>Terms</a>

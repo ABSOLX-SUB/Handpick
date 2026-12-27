@@ -1,12 +1,10 @@
 import React, { useEffect, useState, useRef } from "react";
 import {
-  ArrowUpRight,
   CalendarClock,
   Check,
   Copy,
   Globe,
   Link2,
-  RefreshCw,
   Save,
   Send,
   Sparkles,
@@ -395,7 +393,6 @@ export default function LinkedInPosts({
             disabled={busy || !data.ready}
           >
             {target ? "Renew access" : connectLabel}
-            <ArrowUpRight size={16} />
           </button>
         )}
       </section>
@@ -532,7 +529,7 @@ export default function LinkedInPosts({
                 )}
                 {post.remote && (
                   <a href={post.remote} target="_blank" rel="noreferrer">
-                    View on LinkedIn ↗
+                    View on LinkedIn
                   </a>
                 )}
                 {post.detail && <p>{post.detail}</p>}
@@ -605,8 +602,7 @@ export default function LinkedInPosts({
                           : "Schedule LinkedIn post"
                         : demo
                           ? "Simulate publishing"
-                          : "Publish on LinkedIn"}{" "}
-                    <ArrowUpRight size={17} />
+                          : "Publish on LinkedIn"}
                   </button>
                 ) : (
                   <p className="li-note">
@@ -667,7 +663,7 @@ export default function LinkedInPosts({
                       disabled={busy}
                       onClick={refresh}
                     >
-                      <RefreshCw size={15} />
+                      Refresh
                     </button>
                   )}
                 </div>

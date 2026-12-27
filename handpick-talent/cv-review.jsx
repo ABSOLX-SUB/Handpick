@@ -1,21 +1,18 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
-  ArrowRight,
-  ArrowUpRight,
   Check,
   BriefcaseBusiness,
   CircleHelp,
   CircleMinus,
   CircleCheck,
   MapPin,
-  RotateCcw,
   Wallet,
   X,
   Database,
   LoaderCircle,
   LockKeyhole,
   Sparkles,
-  UploadCloud,
+  FolderOpen,
 } from "lucide-react";
 import { defaults } from "./talent-ui.jsx";
 import { currencies, money } from "../talent.js";
@@ -45,7 +42,7 @@ const FileIcon = ({ type }) =>
   ) : type === "database" ? (
     <Database size={21} />
   ) : (
-    <UploadCloud size={22} />
+    <FolderOpen size={22} />
   );
 function read(file) {
   return new Promise((ok, no) => {
@@ -709,7 +706,6 @@ export default function CVReview({
                 onClick={() => restore(job)}
                 disabled={!!busy}
               >
-                <RotateCcw size={14} />
                 Reset to job
               </button>
             </div>
@@ -801,7 +797,6 @@ export default function CVReview({
                       : source?.type === key
                         ? "Refresh"
                         : "Connect"}
-                    <ArrowUpRight size={15} />
                   </strong>
                 </button>
               ))}
@@ -1006,8 +1001,7 @@ export default function CVReview({
                     ? "Load sample CVs"
                     : dialog === "drive"
                       ? "Continue with Google"
-                      : "Import CVs")}{" "}
-                <ArrowRight />
+                      : "Import CVs")}
               </button>
             )}
             {dialog === "drive" && busy && (
@@ -1139,7 +1133,7 @@ export default function CVReview({
                   {!imported && (
                     <div className="row">
                       <button className="accent" onClick={() => view(x)}>
-                        Review profile <ArrowRight size={16} />
+                        Review profile
                       </button>
                       <EmailCandidate person={x} job={job} winner={x.best} />
                     </div>

@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  ArrowRight,
   Search,
   MessagesSquare,
   ListChecks,
@@ -111,7 +110,7 @@ export function WhyHandpick({ next }) {
           </article>
         ))}
         <button className="ht-text-link" onClick={next}>
-          See how hiring works <ArrowRight size={17} />
+          See how hiring works
         </button>
       </div>
     </section>
@@ -210,7 +209,7 @@ export function HiringGuide({ index, choose, review }) {
           </p>
         </div>
         <button className="ht-text-link" onClick={review}>
-          See why this person fits <ArrowRight size={16} />
+          See why this person fits
         </button>
         <a href="#company?tab=talent" className="btn">
           Search the directory

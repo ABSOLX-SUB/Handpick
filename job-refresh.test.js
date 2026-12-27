@@ -16,8 +16,12 @@ import {
   chooseOffers,
   saveAction,
   jobOffers,
+  profileJobs,
   noticeVersion,
 } from "./job-offers.js";
+import {itProEntry} from "./itpro-jobs.js";
+import {jobDetails} from "./job-details.js";
+import {validateCareer} from "./career.js";
 
 function database(t) {
   const db = new DatabaseSync(":memory:");
@@ -76,6 +80,7 @@ test("daily refresh skips successful feeds, retries failures, stops at 20:00 and
     clock: () => now,
     lever: async () => [],
     remote: async () => [],
+    itPro: async () => [],
     smart: async (board) => {
       calls++;
       if (board === "IFS1" && now === start) throw Error("Simulated outage");
@@ -97,7 +102,7 @@ test("daily refresh skips successful feeds, retries failures, stops at 20:00 and
   now += 20 * 60000;
   await run();
   assert.equal(calls, 20);
-  assert.equal(db.prepare("SELECT count(*) n FROM feeds").get().n, 243);
+  assert.equal(db.prepare("SELECT count(*) n FROM feeds").get().n, 266);
   now = end + 86400000 - 500;
   opts.smart = async () => {
     calls++;
@@ -223,7 +228,7 @@ test("Canadian and US workplaces include region and remote jobs from other count
       hybrid: false,
     },
     { city: "Berlin", country: "de", remote: true },
-    { city: "Paris", country: "fr", remote: false },
+    { city: "Paris", country: "fr", remote: false, hybrid: false },
   ];
   const content = locations.map((location, i) => ({
     name: "Developer",
@@ -241,9 +246,44 @@ test("Canadian and US workplaces include region and remote jobs from other count
       ["IFS1:ca", "Vancouver, BC, Canada", "Hybrid"],
       ["IFS1:us", "Vancouver, WA, United States", "On-site"],
       ["IFS1:remote", "Berlin, Germany", "Remote"],
+      ["IFS1:global", "Paris, France", "On-site"],
     ],
   );
 });
+test("ITPro stores Sri Lankan listings with safe links and cleaned descriptions",async t=>{
+  const item={id:51,job_url:"https://itpro.lk/job/51/software-developer/",title:"Software developer",company:"Test Co",
+    category_id:21,location:79,type_id:1,created_on:"2026-12-21 18:00:00",
+    description:"<p>Write code</p><script>ignore</script>"};
+  const entry=itProEntry(item), db=database(t);
+  assert.equal(entry.row[11],start);
+  assert.equal(entry.row[6],"Colombo, Sri Lanka");
+  assert.throws(()=>itProEntry({...item,job_url:"https://example.org/job/51/"}));
+  assert.equal(commitBoard(db,"ITPro:lk",[entry.row],start,[entry]),1);
+  const cached=await jobDetails(db,{sourceKey:entry.row[0]},{});
+  assert.equal(cached.sections[0].text,"Write code");
+});
+
+test("Private profile search uses role and preferences and excludes expired, unrelated and applied jobs",t=>{
+  const db=database(t);
+  const career=validateCareer({types:["Full-time"],modes:["Hybrid"],other:"ignored"},assert.ok);
+  assert.equal(JSON.parse(career).other,undefined);
+  assert.throws(()=>validateCareer({stage:"unrecognized"},assert.ok));
+  const user={id:"u",role:"Hotel Receptionist",location:"Colombo, Sri Lanka",skills:"Hospitality, communication",career};
+  const add=db.prepare("INSERT INTO jobs(title,country,mode,type,location,created,owner,skills) VALUES(?,?,?,?,?,?,?,?)");
+  const now=Date.now();
+  for(const [title,location,mode,when=now,owner="company"] of [
+    ["Hotel Receptionist","Colombo","On-site"],["Hotel Receptionist","Colombo","Hybrid"],
+    ["Engineering Manager at Hotel","Colombo","Hybrid"],["Hotel Receptionist","Colombo","Hybrid",now-JOB_LIFETIME],
+    ["Hotel Receptionist","Colombo","Hybrid",now,"u"],["Hotel Receptionist","Colombo","Hybrid"],
+    ["Receptionist","Kandy","On-site"]
+  ])add.run(title,"lk",mode,"Full-time",location,when,owner,"Hospitality");
+  db.exec("INSERT INTO actions VALUES('u',6,'apply')");
+  const jobs=profileJobs(db,user);
+  assert.deepEqual(jobs.map(j=>j.id),[2,1,7]);
+  assert.deepEqual(jobs[0].reasons,["Target role","Your location","Hybrid","Full-time"]);
+  assert.equal(offerChoice(db,"u").enabled,false);
+});
+
 test("Jobicy remote import follows all cursors, credits source links and distinguishes worldwide from unspecified", async () => {
   const { remoteEntry, remoteListings } = await import("./remote-jobs.js");
   const example = {

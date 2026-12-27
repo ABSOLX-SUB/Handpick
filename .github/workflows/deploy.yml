@@ -71,7 +71,7 @@ jobs:
           chmod 600 ~/.ssh/id_deploy
           ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts
 
-          ssh -i ~/.ssh/id_deploy -p "$VPS_PORT" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+          ssh -i ~/.ssh/id_deploy -p "$VPS_PORT" -o BatchMode=yes -o ServerAliveInterval=30 "${VPS_USER}@${VPS_HOST}" \
             "DEPLOY_SHA='${DEPLOY_SHA}' APP_DIR='${VPS_APP_DIR}' RUN_JOB_SYNC='${RUN_JOB_SYNC}' bash -s" <<'REMOTE'
           set -euo pipefail
           cd "$APP_DIR"

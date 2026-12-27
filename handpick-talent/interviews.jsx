@@ -1,12 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowRight,
   MessageSquareText,
   Sparkles,
   LockKeyhole,
   CircleHelp,
   Check,
-  RotateCcw,
 } from "lucide-react";
 import { api } from "../web-common.jsx";
 import { answerLimit, interviewTopics } from "../interview-samples.js";
@@ -199,7 +197,7 @@ export function InterviewReview({
             </label>
             <div className="iv-count">
               <button onClick={clear} disabled={busy}>
-                <RotateCcw size={13} /> Clear answer
+                Clear answer
               </button>
               <span>
                 {notes.length} / {answerLimit}
@@ -303,7 +301,7 @@ export function InterviewReview({
                   });
                 }}
               >
-                Try another question <ArrowRight size={16} />
+                Try another question
               </button>
             )}
           </div>

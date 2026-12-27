@@ -135,6 +135,8 @@
 }
 .sc-nav button {
   min-width: 30px;
+  padding: 0 5px;
+  font-size: 13px;
   height: 30px;
   border-radius: 8px;
 }

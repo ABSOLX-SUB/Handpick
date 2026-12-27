@@ -5,7 +5,7 @@ import {
   FileText,
   ListChecks,
   Mic,
-  MonitorUp,
+  Monitor,
   Sparkles,
   Video,
 } from "lucide-react";
@@ -294,7 +294,7 @@ function FirstInterview({ demo, live, speech, callButton }) {
                           disabled={!consent}
                           onClick={listen}
                         >
-                          <MonitorUp size={17} />
+                          <Monitor size={17} />
                           Connect meeting tab
                         </button>
                         <small>

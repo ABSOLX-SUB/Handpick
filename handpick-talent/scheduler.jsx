@@ -3,10 +3,6 @@ import {
   CalendarDays,
   CalendarPlus,
   Clock3,
-  ChevronLeft,
-  ChevronRight,
-  ArrowDown,
-  ArrowUpRight,
   Check,
   CircleCheck,
   Video,
@@ -14,7 +10,6 @@ import {
   Send,
   Globe2,
   Settings2,
-  RefreshCw,
   X,
 } from "lucide-react";
 import { api, Modal } from "../web-common.jsx";
@@ -134,7 +129,7 @@ function Month({ selected, setDate, zone, records }) {
             disabled={month <= today.slice(0, 7)}
             onClick={() => move(shift(-1))}
           >
-            <ChevronLeft size={17} />
+            Prev
           </button>
           <button
             type="button"
@@ -151,7 +146,7 @@ function Month({ selected, setDate, zone, records }) {
             disabled={month >= last.slice(0, 7)}
             onClick={() => move(shift(1))}
           >
-            <ChevronRight size={17} />
+            Next
           </button>
         </div>
       </div>
@@ -553,7 +548,7 @@ export default function Scheduler({
               <Settings2 size={15} />
             </button>
             <button type="button" onClick={onCall}>
-              Go to live call <ArrowDown size={15} />
+              Go to live call
             </button>
           </div>
         </div>
@@ -807,7 +802,7 @@ export default function Scheduler({
               disabled={busy}
               onClick={() => action(() => load())}
             >
-              <RefreshCw size={15} /> Refresh
+              Refresh
             </button>
           </div>
           {records.map((r) => (
@@ -824,7 +819,7 @@ export default function Scheduler({
               <div className="sc-actions">
                 {r.state === "scheduled" && (
                   <a href={r.link} target="_blank" rel="noreferrer">
-                    Join {platformName[r.provider]} <ArrowUpRight size={15} />
+                    Join {platformName[r.provider]}
                   </a>
                 )}
                 {r.state !== "scheduled" && (

@@ -6,7 +6,6 @@ import "@fontsource-variable/inter/index.css";
 import "@fontsource/instrument-serif/latin-400-italic.css";
 import "../style.css";
 import { api, Modal, site, TalentBrand, useAccount } from "../web-common.jsx";
-import { ArrowRight } from "lucide-react";
 import { ScrollTop } from "../motion.jsx";
 import Company from "./company.jsx";
 import "./talent.css";
@@ -32,7 +31,7 @@ function CompanySignIn({ c, close }) {
           href={u.pro ? "#company" : site.jobs + "#talent"}
           className="btn fullbtn ht-continue"
         >
-          <span>Continue as {u.name}</span> <ArrowRight />
+          <span>Continue as {u.name}</span>
         </a>
       )}
       <button
@@ -61,7 +60,7 @@ function CompanySignIn({ c, close }) {
               })
             }
           >
-            Recruiter demo <ArrowRight />
+            Recruiter demo
           </button>
           <small>
             Use sample company details only. This demo account is shared on this

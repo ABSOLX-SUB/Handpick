@@ -1,0 +1,257 @@
+.candidate-form {
+  max-width: 1180px;
+  margin: 40px auto 80px;
+}
+.profile-welcome,
+.editor-heading,
+.resume-rail > div:not(.resume-paper) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+.profile-welcome {
+  overflow: hidden;
+  background: linear-gradient(111deg, #fff4f1, #ffebe8);
+  padding: clamp(24px, 3vw, 44px);
+  border-radius: 24px;
+  margin-bottom: 38px;
+}
+.profile-welcome h1 {
+  font-size: clamp(38px, 4.15vw, 59px);
+  letter-spacing: -0.067em;
+  margin: 0;
+  line-height: 1.07;
+  text-wrap: balance;
+}
+.profile-welcome p,
+.editor-heading p {
+  margin: 10px 0 0;
+  font-size: 16px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.welcome-mail {
+  background: white;
+  color: var(--accent);
+  height: 88px;
+  width: 106px;
+  flex: none;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  transform: rotate(-9deg);
+  position: relative;
+  margin: 0 35px 0 0;
+  box-shadow: 0 10px 28px #c62a331c;
+}
+.welcome-mail svg:first-child,
+.welcome-mail svg:last-child {
+  position: absolute;
+  top: -11px;
+  right: -27px;
+}
+.welcome-mail svg:last-child {
+  right: auto;
+  top: auto;
+  bottom: 8px;
+  left: -25px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .profile-welcome > div:first-child {
+    animation: welcome-copy 0.52s ease-out both;
+  }
+  .welcome-mail {
+    animation: welcome-in 0.85s cubic-bezier(0.16, 1, 0.3, 1.25) both;
+  }
+  .welcome-mail svg:first-child,
+  .welcome-mail svg:last-child {
+    animation: welcome-star 0.5s 0.35s ease-out both;
+  }
+}
+@keyframes welcome-copy {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes welcome-in {
+  from {
+    opacity: 0;
+    transform: translate(25px, 48px) rotate(10deg);
+  }
+}
+@keyframes welcome-star {
+  from {
+    opacity: 0;
+    transform: scale(0.35) rotate(-45deg);
+  }
+}
+.editor-heading {
+  margin: 24px 0;
+}
+.editor-heading h2 {
+  font-size: clamp(30px, 3vw, 43px);
+  margin: 0;
+  line-height: 1.1;
+}
+.candidate-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+}
+.resume-block {
+  padding: clamp(18px, 2vw, 30px);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  margin-bottom: 18px;
+  gap: 18px;
+}
+.resume-block h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 2px;
+  font-size: 22px;
+}
+.resume-block h3 svg {
+  color: var(--accent);
+}
+.resume-choices > span {
+  display: block;
+  font-size: 14px;
+  font-weight: 550;
+  margin-bottom: 8px;
+}
+.resume-choices > div {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.resume-choices button {
+  border: 1px solid #dddde2;
+  padding: 7px 14px;
+  border-radius: 24px;
+  gap: 5px;
+  font-size: 14px;
+}
+.resume-choices button[aria-pressed="true"] {
+  border-color: #ffbbb8;
+  background: #fff2f1;
+  color: #bd0b1a;
+}
+.resume-rail {
+  position: sticky;
+  top: 16px;
+  border-radius: 22px;
+  background: #f6f5f5;
+  padding: 22px;
+}
+.resume-rail .resume-paper {
+  max-height: calc(100vh - 162px);
+  overflow: auto;
+  margin: 18px 0;
+}
+.resume-paper .digital-resume {
+  min-height: min(490px, 62vh);
+}
+.resume-rail progress {
+  width: 40%;
+  accent-color: var(--accent);
+  height: 9px;
+}
+.resume-rail button,
+.resume-rail small {
+  font-size: 14px;
+}
+.profile-save {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px;
+  align-items: center;
+}
+.profile-save span {
+  grid-column: 1/-1;
+  font-size: 14px;
+  color: var(--muted);
+}
+.profile-jobs {
+  margin: 34px 0;
+}
+.profile-jobs .row h3 {
+  font-size: 30px;
+  letter-spacing: -0.05em;
+  margin: 0;
+}
+.profile-jobs > .row a {
+  color: var(--accent);
+}
+.profile-jobs > p {
+  margin: 7px 0 18px;
+}
+.profile-jobs > .btn {
+  display: flex;
+  margin: 22px auto 0;
+}
+.profile-reasons {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #09684c;
+  font-size: 14px;
+  margin: 0 0 18px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 980px) {
+  .candidate-form {
+    max-width: 740px;
+  }
+  .candidate-layout {
+    display: block;
+  }
+  .resume-rail {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .candidate-form {
+    margin-top: 22px;
+  }
+  .profile-welcome {
+    display: block;
+    position: relative;
+    padding: 22px;
+    margin-bottom: 26px;
+  }
+  .profile-welcome h1 {
+    padding-right: 48px;
+  }
+  .welcome-mail {
+    position: absolute;
+    right: 22px;
+    top: 30px;
+    zoom: 0.46;
+  }
+  .profile-welcome p,
+  .editor-heading p {
+    font-size: 14px;
+  }
+  .editor-heading {
+    flex-direction: column;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .editor-heading .btn {
+    height: 42px;
+  }
+  .resume-block {
+    padding: 18px 16px;
+  }
+  .profile-save {
+    grid-template-columns: 1fr;
+  }
+  .profile-jobs .row h3 {
+    font-size: 24px;
+  }
+}

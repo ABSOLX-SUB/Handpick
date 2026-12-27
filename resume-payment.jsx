@@ -1,11 +1,5 @@
 import React from "react";
-import {
-  ArrowRight,
-  Check,
-  CreditCard,
-  FileText,
-  LockKeyhole,
-} from "lucide-react";
+import { Check, CreditCard, FileText, LockKeyhole } from "lucide-react";
 import { templates, pdfPriceUSD } from "./resume.js";
 
 // The app never collects card details. A live checkout goes to Stripe.
@@ -106,7 +100,7 @@ export function ResumePayment({
               className="btn primary fullbtn"
               onClick={signIn}
             >
-              Sign in to continue <ArrowRight />
+              Sign in to continue
             </button>
           </>
         ) : needsProfile ? (
@@ -143,7 +137,7 @@ export function ResumePayment({
               ))}
             </div>
             <button className="btn primary fullbtn" disabled={busy}>
-              Save private profile &amp; continue <ArrowRight />
+              Save private profile &amp; continue
             </button>
           </form>
         ) : (
@@ -156,8 +150,7 @@ export function ResumePayment({
                   ? "Simulate payment"
                   : info.paymentProvider === "onepay"
                     ? "Continue to OnePay"
-                    : "Continue to Stripe"}{" "}
-            <ArrowRight />
+                    : "Continue to Stripe"}
           </button>
         ))}
       <button className="rp-back" onClick={close} disabled={busy}>

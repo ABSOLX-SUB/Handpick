@@ -70,12 +70,12 @@ export async function leverListings(board, signal) {
     .filter(
       (j) =>
         j.workplaceType === "remote" ||
-        Object.hasOwn(countries, String(j.country).toLowerCase()),
+        marketName(String(j.country).toLowerCase()),
     )
     .map((j) => {
       const code = String(j.country || "").toLowerCase(),
         country = marketName(code),
-        group = Object.hasOwn(countries, code) ? code : "remote";
+        group = Object.hasOwn(countries, code) ? code : j.workplaceType === "remote" ? "remote" : "global";
       const url = "https://jobs.lever.co/" + board + "/" + j.id;
       if (
         j.hostedUrl !== url ||
@@ -143,6 +143,7 @@ export async function jobDetails(db, job, sources) {
   if (prior?.closes && prior.closes < Date.now()) return { closed: true };
   if (
     board === "Jobicy" ||
+    board === "ITPro" ||
     Object.hasOwn(leverBoards, board) ||
     cached?.updated > Date.now() - 6 * 3600000
   )

@@ -544,10 +544,12 @@ test("The live site runs the real hiring flow with nothing simulated", async (t)
         .getAttribute("href")),
   );
   assert.equal(word.status(), 200);
-  await seeker.goto(base + "/#pricing");
-  await seeker.getByText(/Free for now/).waitFor();
+  await seeker.goto(base + "/#builder");
+  await seeker.getByText(/Get PDF and Word for free/).waitFor();
+  await seeker.goto(base + "/#account");
+  await seeker.getByText("Your resumes").waitFor();
   if (process.env.SHOTS)
-    await seeker.screenshot({ path: process.env.SHOTS + "/free-pricing.png" });
+    await seeker.screenshot({ path: process.env.SHOTS + "/account.png" });
 
   await boss.goto(base + "/talent/#company?tab=applicants");
   await boss.reload();
@@ -589,7 +591,7 @@ test("Each site has its own address with one sign-in", async (t) => {
     page.getByRole("button", { name, exact: true }).first().click();
 
   await page.goto(jobs + "/");
-  assert.match(await page.title(), /Find a job/);
+  assert.match(await page.title(), /Handpick you/);
   // Old and mixed-up addresses reach the right site and keep the page.
   await page.goto(jobs + "/talent/#signin");
   await page.waitForURL(talent + "/#signin");
@@ -627,9 +629,39 @@ test("Each site has its own address with one sign-in", async (t) => {
   await page.waitForURL(talent + "/#company");
   await page.getByText("Free trial: 14 days left.").waitFor();
   const links = await page
-    .locator("a[href*='#account'], a[href*='#pricing'], a[href*='#privacy']")
+    .locator("a[href*='#account'], a[href*='#terms'], a[href*='#privacy']")
     .evaluateAll((all) => all.map((a) => a.href));
   assert.ok(links.length >= 3 && links.every((a) => a.startsWith(jobs + "/#")));
+
+  // AI reading is an explicit choice in the profile, off until ticked.
+  await page.goto(jobs + "/#profile");
+  const consent = page.locator("[name=aiConsent]");
+  await consent.waitFor();
+  assert.equal(await consent.isChecked(), false);
+  for (const [name, value] of Object.entries({
+    role: "Engineer",
+    location: "Colombo, Sri Lanka",
+    skills: "SQL",
+  }))
+    await page.locator("[name=" + name + "]").fill(value);
+  await consent.check();
+  if (process.env.SHOTS)
+    await page.screenshot({
+      path: process.env.SHOTS + "/profile.png",
+      fullPage: true,
+    });
+  await click("Save profile");
+  await page.waitForURL(jobs + "/#account?matches=1");
+  const kept = await page.evaluate(() =>
+    fetch("/api/me").then((r) => r.json()),
+  );
+  assert.ok(kept.user.aiConsent);
+  // The new pages link to the recruiter site by its own address.
+  await page.goto(jobs + "/#about");
+  assert.equal(
+    await page.getByText("Meet Handpick Talent").getAttribute("href"),
+    talent + "/",
+  );
 
   // Writes work from both sites and from nowhere else.
   const write = () =>
