@@ -6,25 +6,46 @@ import {
   transcriptLimit,
 } from "./interview-samples.js";
 
-// These describe work actions. The model retrieves passages, never scores people.
+// These describe work actions across general and technical roles.
+// The model retrieves passages, never scores people.
 const prompts = {
   teamwork: [
     "I listened to teammates and helped the team resolve a disagreement.",
     "I worked with colleagues to reach a shared decision.",
+    "Two engineering teams disagreed on architecture or technical design, so I aligned stakeholders on a shared solution.",
+    "I collaborated with teammates, compared trade-offs together, and reached consensus on the approach.",
   ],
   ownership: [
     "I took responsibility, told the people affected and corrected my error.",
     "I made a change to prevent the same mistake happening again.",
+    "I caused a production bug or broken deployment, immediately rolled it back, informed affected users, and added a safeguard.",
+    "I owned my mistake, mitigated the incident, and updated tests or processes so it would not happen again.",
   ],
   problem: [
     "I investigated the cause of a recurring problem and tested an explanation.",
     "I compared possible solutions and checked which one worked.",
+    "I diagnosed a production bottleneck, outage, or latency issue using logs, metrics, or profiling and verified the fix.",
+    "I identified the root cause of a technical failure and implemented a reliable fix.",
+  ],
+};
+const questionCues = {
+  teamwork: [
+    interviewTopics.teamwork.question,
+    "Tell me about a time your engineering team disagreed on an architecture, design, or technical decision.",
+  ],
+  ownership: [
+    interviewTopics.ownership.question,
+    "Tell me about a production bug, broken deployment, or mistake you caused and how you fixed it.",
+  ],
+  problem: [
+    interviewTopics.problem.question,
+    "Describe a recurring technical outage, performance bottleneck, or root-cause problem you investigated.",
   ],
 };
 const personalAction =
-  /\bI\s+(?:(?:then|personally|also|first|later|quickly|had)\s+){0,2}(?:[a-z]{2,}ed|ran|met|set|led|told|took|did|built|wrote|spoke|held|gave|made|sent|got|brought|found|saw|chose|put|drew|cut|taught|read|heard|kept|went|began|spent|came|broke|grew|won|paid|dealt|sat)\b/i;
+  /\bI\s+(?:(?:then|personally|also|first|later|quickly|had|immediately|promptly|directly|proactively|independently|carefully|manually|voluntarily|initially)\s+){0,2}(?:[a-z]{2,}ed|ran|met|set|led|told|took|did|built|rebuilt|wrote|rewrote|spoke|held|gave|made|sent|got|brought|found|saw|chose|put|drew|cut|taught|read|heard|kept|went|began|spent|came|broke|grew|won|paid|dealt|sat|caught|drove|split|shut)\b/i;
 const outcome =
-  /\b(?:as a result|resulted in|led to|meant that|went (?:up|down)|rose|fell|dropped|grew|decreased|increased|improved|reduced|eliminated|saved|resolved|finished|delivered|prevented|completed|cut|fewer|faster|shorter|no longer|met the deadline|on time|stopped happening)\b/i;
+  /\b(?:as a result|resulted in|led to|meant that|went (?:up|down)|rose|fell|dropped|grew|decreased|increased|rais(?:ed|ing)|lower(?:ed|ing)|improv(?:ed|ing)|reduc(?:ed|ing)|eliminated|saved|resolved|finished|delivered|prevented|completed|cut(?:ting)?|fewer|faster|shorter|no longer|met the deadline|on time|stopped happening|within sla|zero\s+(?:[a-z-]+\s+){0,2}(?:incidents?|outages?|errors?|failures?|downtime|bugs?|defects?|regressions?|complaints?)|no\s+(?:further|more|new)\s+(?:incidents?|outages?|errors?|failures?|bugs?|regressions?|complaints?))\b/i;
 const hypothetical =
   /\b(?:would|should|could|might|hope to|aim to|plan to|goal was|wanted to|expected to|if we|if I)\b/i;
 const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
@@ -52,20 +73,29 @@ export async function reviewInterview(topic, answer) {
     await encodeTexts([...prompts[topic], ...lines]),
   );
 }
-function evidence(topic, lines, [a, b, ...vectors]) {
+function evidence(topic, lines, vectors) {
+  const anchorCount = prompts[topic].length;
+  const anchors = vectors.slice(0, anchorCount);
+  const lineVectors = vectors.slice(anchorCount);
   const ranked = lines
     .map((text, i) => ({
       text,
       relevance: Math.max(
-        ...[a, b].map((anchor) => similarity(vectors[i], anchor)),
+        ...anchors.map((anchor) => similarity(lineVectors[i], anchor)),
       ),
       action: personalAction.test(text) && !hypothetical.test(text),
     }))
     .sort((x, y) => y.relevance - x.relevance);
 
   // A nearest passage can still be unrelated. Never turn a missing cue into a conclusion.
+  // Once another sentence in the same answer clearly establishes the topic (>= 0.25),
+  // allow a technical personal-action sentence in that answer at >= 0.18 so jargon
+  // doesn't hide concrete candidate contributions.
+  const hasTopicContext = ranked.some((row) => row.relevance >= 0.25);
   const passage =
     ranked.find((row) => row.action && row.relevance >= 0.25) ||
+    (hasTopicContext &&
+      ranked.find((row) => row.action && row.relevance >= 0.18)) ||
     ranked.find((row) => row.relevance >= 0.25);
   const result =
     passage &&
@@ -173,8 +203,11 @@ export async function reviewMeeting(text) {
   const cues = questions.map((t) => t.text.slice(-450));
   if (cues.length > 150)
     invalid("Split this transcript into shorter interviews.");
+  const topicCueList = topics.flatMap((topic) =>
+    questionCues[topic].map((text) => ({ topic, text })),
+  );
   const vectors = await batches([
-    ...topics.map((key) => interviewTopics[key].question),
+    ...topicCueList.map((entry) => entry.text),
     ...cues,
   ]);
   const groups = Object.fromEntries(
@@ -184,9 +217,16 @@ export async function reviewMeeting(text) {
     i = 0;
   for (const turn of turns) {
     if (turn.interviewer) {
-      const v = vectors[topics.length + i++];
+      const v = vectors[topicCueList.length + i++];
       const matches = topics
-        .map((topic, j) => ({ topic, match: similarity(v, vectors[j]) }))
+        .map((topic) => ({
+          topic,
+          match: Math.max(
+            ...topicCueList
+              .map((entry, j) => (entry.topic === topic ? similarity(v, vectors[j]) : -1))
+              .filter((score) => score >= 0),
+          ),
+        }))
         .sort((a, b) => b.match - a.match);
       if (matches[0].match >= 0.42) {
         current = groups[matches[0].topic];

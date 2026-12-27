@@ -3,6 +3,7 @@ import { encodeTexts } from "./local-model.js";
 import { annotate } from "./fit.js";
 import { createHash } from "node:crypto";
 import { candidates, roles } from "./company-sample.js";
+import { aiReview, readCVs, skillTerms } from "./cv-reader.js";
 const skills =
   `Figma|Design systems|UX design|UI design|Visual design|User research|Usability testing|User interviews|Wireframing|Prototyping|Accessibility|Photoshop|Illustrator|Branding|React|Angular|Vue|TypeScript|JavaScript|HTML|CSS|Node.js|Java|C++|C#|PHP|Python|Ruby|Scala|Rust|Go programming|Swift|Kotlin|Android|iOS|Flutter|Git|SQL|MySQL|PostgreSQL|MongoDB|Docker|Kubernetes|AWS|Azure|Google Cloud|DevOps|CI/CD|Linux|Software development|Software engineering|Testing|Unit testing|QA|Automation|Security|REST APIs|Excel|Power BI|Tableau|Data analysis|Analytics|Google Analytics|Statistics|Machine learning|Deep learning|Data visualization|Forecasting|BIM|Architecture|AutoCAD|Revit|Civil engineering|Mechanical engineering|Construction|Project management|Agile|Scrum|Product management|Leadership|Team management|Communication|Customer service|Customer support|Technical support|Sales|CRM|Marketing|SEO|Social media|Copywriting|Content writing|Digital marketing|Email marketing|Market research|Negotiation|Budgeting|QuickBooks|Accounting|Bookkeeping|Financial reporting|Payroll|Auditing|Finance|Recruitment|Human resources|Training|Procurement|Inventory management|Supply chain|Logistics|Operations|Administration|Hospitality|Guest relations|Front office|Housekeeping|Food safety|Food preparation|Bartending|Food and beverage|Reservations|Restaurant management|Hotel management|Event planning|Cash handling|Teaching|Nursing|Patient care|Laboratory testing|Product design|Interaction design|UX writing|Usability research|Design thinking|Sketch|Adobe XD|After Effects|Premiere Pro|Video editing|Graphic design|Motion graphics|Canva|Web design|A/B testing|SCSS|Next.js|Express.js|Spring Boot|Django|FastAPI|Golang|.NET|Laravel|Jira|Tailwind CSS|GraphQL|SAP|ERP|Pandas|NumPy|PyTorch|TensorFlow|Research|GCP|Web development|WordPress|Shopify|Salesforce|Customer experience|Risk management|Restaurant service|Barista|Cashier|Reception|Reservations management|Food service|Catering|Pastry|Welding|Plumbing|Driving|Electrical engineering|Inventory control|Warehousing|Export documentation|Lean manufacturing|Quality control|Quantity surveying|Cost estimation|Microsoft Office|Business analysis|Public speaking|Brand management|Operations management|Account management|Customer relations`.split(
     "|",
@@ -68,8 +69,7 @@ async function embed(terms) {
 }
 const similarity = (a, b) =>
   vectors.get(a).reduce((sum, x, i) => sum + x * vectors.get(b)[i], 0);
-export async function compare(job, docs) {
-  const requirements = extract(job.skills);
+export async function compare(job, docs, requirements = extract(job.skills)) {
   if (!requirements.length)
     return {
       requirements,
@@ -123,7 +123,7 @@ const termCache = new Map();
 export async function readPDF(bytes) {
   const key = createHash("sha256").update(bytes).digest("hex");
   if (termCache.has(key)) return termCache.get(key);
-  const result = await parsePDF(bytes);
+  const { text, ...result } = await parsePDF(bytes);
   if (termCache.size >= 4096) termCache.delete(termCache.keys().next().value);
   termCache.set(key, result);
   return result;
@@ -147,6 +147,7 @@ async function parsePDF(bytes) {
       page.cleanup();
     }
     return {
+      text,
       terms: extract(text),
       status:
         text.trim().length < 20
@@ -168,7 +169,9 @@ export function installMatching({
   check,
   demo,
   rateLimit,
+  env,
 }) {
+  const hosted = aiReview(env, demo);
   const limit = rateLimit({ windowMs: 60000, limit: 16 });
   app.post("/api/demo-match", limit, async (req, res) => {
     check(demo, "Preview unavailable", 404);
@@ -248,7 +251,48 @@ export function installMatching({
           ],
         });
       }
-      const review = await compare(job, docs);
+      let review = await compare(
+        job,
+        docs,
+        hosted ? skillTerms(job.skills) : undefined,
+      );
+      if (hosted && review.requirements.length) {
+        const known = new Map(eligible().map((p) => [p.id, p]));
+        const { rows, ai } = await readCVs({
+          env,
+          owner: uid,
+          rows: review.rows,
+          required: review.requirements,
+          stopped: () => res.destroyed,
+          load: async ({ id }) => {
+            // Only candidates who agreed are sent to OpenAI.
+            const p =
+              one("SELECT 1 FROM users WHERE id=? AND aiConsent>0", id) &&
+              known.get(id);
+            const file = p && one("SELECT pdf FROM files WHERE id=?", id);
+            const pdf = file && (await parsePDF(file.pdf).catch(() => null));
+            return {
+              name: p?.name,
+              blocks: p
+                ? [
+                    ["Profile", [p.skills, p.experience].join("\n")],
+                    ["PDF", pdf?.text.slice(0, 55000)],
+                  ]
+                : [],
+            };
+          },
+        });
+        review = {
+          ...review,
+          ai,
+          rows: rows.map((x) => ({
+            ...x,
+            fromPDF:
+              x.proof?.filter((q) => q.source === "PDF").map((q) => q.skill) ??
+              x.fromPDF,
+          })),
+        };
+      }
       const current = new Map(eligible().map((p) => [p.id, p]));
       res.json(annotate(review, current, job, req.body.prefs, check));
     } finally {

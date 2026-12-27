@@ -2485,3 +2485,6 @@ dialog:has(.jobview) {
   background: #fff1ef;
   text-align: left;
 }
+.trial-note a {
+  text-decoration: underline;
+}

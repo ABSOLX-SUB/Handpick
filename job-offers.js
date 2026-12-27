@@ -3,7 +3,7 @@ import { careerOf } from "./career.js";
 import { JOB_LIFETIME } from "./import-jobs.js";
 import { isITJob } from "./job-search.js";
 
-export const noticeVersion = "2026-12-21";
+export const noticeVersion = "2026-12-22";
 export function setupOffers(db) {
   db.exec(`
  CREATE TABLE IF NOT EXISTS offer_choices(

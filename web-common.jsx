@@ -13,7 +13,17 @@ export function PlatformCredit() {
   );
 }
 
-export function TalentBrand({ href = "/talent/" }) {
+// The server names both addresses when each site has its own domain.
+const { jobs = "/", talent = "/talent/" } = document.documentElement.dataset;
+export const site = { jobs, talent };
+
+export const shortDate = (time) =>
+  new Date(time).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "long",
+  });
+
+export function TalentBrand({ href = site.talent }) {
   return (
     <a className="talent-brand" href={href} aria-label="Handpick Talent">
       <img src="/handpick.svg" alt="Handpick" width="159" height="33" />
@@ -71,11 +81,18 @@ export function Field({ label, area, list, span = false, ...p }) {
 }
 export function Modal({ children, close }) {
   const el = ref();
+  const titleId = React.useId();
   effect(() => {
     let d = el.current;
+    const heading = d.querySelector("h2, h1");
+    if (heading) {
+      if (!heading.id) heading.id = titleId;
+      d.setAttribute("aria-labelledby", heading.id);
+      d.removeAttribute("aria-label");
+    }
     d.showModal();
     return () => d.close();
-  }, []);
+  }, [titleId]);
   return (
     <dialog
       ref={el}

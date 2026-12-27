@@ -106,3 +106,60 @@ test("Live interview and audio routes use account and recruiter gates, and requi
   );
   assert.ok(interviewTopics.teamwork.answer.includes(sample.quote));
 });
+
+test("Technical engineering STAR answers match accurately without weakening unrelated or hypothetical guards", async () => {
+  const techTeamwork = await reviewInterview(
+    "teamwork",
+    "Backend and frontend teams disagreed on whether to use GraphQL or REST on Node.js. I built a small benchmark with both engineers and compared payload sizes and caching. We agreed on a focused REST endpoint with sparse fields, cutting p95 checkout latency by 38%.",
+  );
+  assert.equal(techTeamwork.personal, true);
+  assert.match(techTeamwork.quote, /I built a small benchmark/);
+  assert.match(techTeamwork.result, /38%/);
+
+  const techOwnership = await reviewInterview(
+    "ownership",
+    "I deployed a database migration that locked the orders table during peak traffic. I immediately rolled back the release, notified affected merchants and support, and added a lock-timeout lint check in CI. We have had zero migration incidents in the past nine months.",
+  );
+  assert.equal(techOwnership.personal, true);
+  assert.match(techOwnership.quote, /immediately rolled back/);
+  assert.match(techOwnership.result, /zero migration incidents/);
+
+  const techProblem = await reviewInterview(
+    "problem",
+    "Our Kubernetes pods kept crashing with OOM errors every midnight. I profiled memory snapshots, traced an unbounded cache in the Node.js worker, and replaced it with an LRU cache. Memory usage dropped by 65% and restarts stopped happening.",
+  );
+  assert.equal(techProblem.personal, true);
+  assert.match(techProblem.quote, /profiled memory snapshots/);
+  assert.match(techProblem.result, /dropped by 65%/);
+
+  // Technical engineering meeting transcript with technical interviewer phrasing
+  const techMeeting = await reviewMeeting([
+    "Interviewer: Tell me about a time your engineering team disagreed on an architecture choice.",
+    "Candidate: Backend and frontend teams disagreed on GraphQL versus REST on Node.js. I built a benchmark with both leads and shared payload numbers. We agreed on REST with sparse fields, cutting p95 checkout latency by 38%.",
+    "Interviewer: Tell me about a production bug or broken deployment you caused and how you handled it.",
+    "Candidate: I deployed a database migration that locked the orders table during peak traffic. I immediately rolled back the release, notified affected merchants, and added a lock-timeout check in CI. We have had zero migration incidents in the past nine months.",
+    "Interviewer: Describe a recurring performance bottleneck or outage you debugged.",
+    "Candidate: Our Kubernetes pods crashed with OOM errors every midnight. I profiled memory snapshots and replaced an unbounded cache with an LRU cache. Memory usage dropped by 65% and restarts stopped happening.",
+  ].join("\n"));
+  assert.equal(techMeeting.covered, 9);
+  assert.deepEqual(
+    techMeeting.results.map((r) => r.points),
+    [3, 3, 3],
+  );
+
+  // Negative controls: technical jargon unrelated to work & interviewer-only technical trap
+  const unrelatedTech = await reviewInterview(
+    "ownership",
+    "I built a personal gaming PC with an RTX GPU and 64GB RAM to play racing games at 4K.",
+  );
+  assert.equal(unrelatedTech.quote, null);
+  assert.equal(unrelatedTech.personal, false);
+  assert.equal(unrelatedTech.result, null);
+
+  const techTrapMeeting = await reviewMeeting([
+    "Interviewer: Tell me about a production bug or broken deployment you caused. I immediately rolled back a broken database migration and cut errors to zero incidents.",
+    "Candidate: Yes, I agree that rolling back fast is important.",
+  ].join("\n"));
+  assert.ok(techTrapMeeting.covered <= 1);
+  assert.ok(techTrapMeeting.results.every((r) => !r.personal && !r.result));
+});

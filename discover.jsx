@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Globe2, Search, Plus } from "lucide-react";
-import { api } from "./web-common.jsx";
+import { api, site } from "./web-common.jsx";
 import { allCountries, regionCode } from "./regions.js";
 import "./discover.css";
 
@@ -48,9 +48,7 @@ export function About({ c }) {
             together across borders. You can explore jobs around the world,
             build a digital resume and decide when to let recruiters find you.
           </p>
-          <a href="#locations">
-            Explore jobs by country
-          </a>
+          <a href="#locations">Explore jobs by country</a>
         </div>
       </section>
       <section className="story-block">
@@ -69,9 +67,7 @@ export function About({ c }) {
             invitations to answer. Hiring decisions stay with the people doing
             the hiring.
           </p>
-          <a href="/talent/">
-            Meet Handpick Talent
-          </a>
+          <a href={site.talent}>Meet Handpick Talent</a>
         </div>
       </section>
       <div className="story-cta">
@@ -105,7 +101,11 @@ const steps = [
 const questions = [
   [
     "Can I look for work for free?",
-    "Yes. Your profile, job search and digital resume are free. The separate resume builder offers paid PDF and Word downloads.",
+    (free) =>
+      "Yes. Your profile, job search and digital resume are free. " +
+      (free
+        ? "PDF and Word downloads from the resume builder are free for now too."
+        : "The separate resume builder offers paid PDF and Word downloads."),
   ],
   [
     "Do I have to make my profile visible?",
@@ -166,12 +166,10 @@ export function HowItWorks({ c }) {
                 {title}
                 <Plus size={19} />
               </summary>
-              <p>{copy}</p>
+              <p>{copy.call ? copy(c.info.freeResumes) : copy}</p>
             </details>
           ))}
-          <a href="#privacy">
-            Read the privacy policy
-          </a>
+          <a href="#privacy">Read the privacy policy</a>
         </div>
       </section>
       <div className="story-cta">
@@ -228,9 +226,7 @@ export function Locations() {
             placeholder="Search countries and territories"
           />
         </label>
-        <a href="#jobs?mode=Remote&scope=worldwide">
-          Work from anywhere
-        </a>
+        <a href="#jobs?mode=Remote&scope=worldwide">Work from anywhere</a>
       </header>
       {counts === false ? (
         <button

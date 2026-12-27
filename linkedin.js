@@ -24,18 +24,20 @@ export function installLinkedIn({
   rateLimit,
   demo,
   base,
+  jobs = base,
   env,
   isPro,
   request,
 }) {
+  const jobsOrigin = new URL(env.PUBLIC_JOBS_URL || jobs).origin;
   // Use a path URL in the feed. Link shorteners may discard a #job fragment.
   app.get("/j/:key", (req, res) => {
     const key = req.params.key;
     if (!/^[a-f0-9]{24}$/.test(key)) return res.sendStatus(404);
-    res.redirect("/#job?ref=" + key);
+    // On the recruiter address, "/" is the recruiter site.
+    res.redirect((demo ? "" : jobsOrigin) + "/#job?ref=" + key);
   });
   if (demo) return null;
-  const jobsOrigin = new URL(env.PUBLIC_JOBS_URL || base).origin;
   const provider = linkedInProvider(env, base, request);
   const key = Buffer.from(env.MAIL_ENCRYPTION_KEY || "", "base64");
   const ready =

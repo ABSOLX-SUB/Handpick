@@ -361,6 +361,24 @@ export function CandidateEditor({ c, joining, submit, returnTo }) {
                 <AlertNote c={c} />
               </span>
             </label>
+            {c.info.aiReview && (
+              <label className="consent full hp-alert-choice">
+                <input
+                  type="checkbox"
+                  name="aiConsent"
+                  defaultChecked={!!u.aiConsent}
+                />
+                <span>
+                  <b>Let AI read my resume for job matches</b>
+                  <small>
+                    Sends my profile and resume text to OpenAI, without my
+                    contact details, when a recruiter compares candidates. A
+                    person makes the decision. Optional, and I can switch it off
+                    anytime.
+                  </small>
+                </span>
+              </label>
+            )}
             <small className="full profile-note">
               Employers you apply to and recruiters you let find you can see
               your digital resume, pay expectations, photo and LinkedIn link.
@@ -379,8 +397,8 @@ export function CandidateEditor({ c, joining, submit, returnTo }) {
           <div className="profile-save">
             <span>
               {returnTo
-                ? "Save to continue. You can leave both boxes unchecked."
-                : "Save to see jobs that match your profile, even if you leave both boxes unchecked."}
+                ? "Save to continue. You can leave these boxes unchecked."
+                : "Save to see jobs that match your profile, even if you leave these boxes unchecked."}
             </span>
             <button
               className="btn outline"

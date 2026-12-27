@@ -1,11 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  Check,
-  Link2,
-  Mail,
-  Share2,
-} from "lucide-react";
+import { Check, Link2, Mail, Share2 } from "lucide-react";
 import { roles } from "./company-sample.js";
+import { site } from "./web-common.jsx";
 import { currencies } from "./talent.js";
 import { jobForReader } from "./job-preview.js";
 
@@ -25,7 +21,7 @@ const previewFields = [
   "radius",
 ];
 export function jobURL(job) {
-  const url = new URL("/", window.location.origin);
+  const url = new URL(site.jobs, window.location.origin);
   const sample = !job.shareKey && roles.find((r) => r.id === job.id);
   const params = new URLSearchParams({
     ref: job.shareKey || (sample ? "sample-" + sample.id : "preview"),
@@ -147,16 +143,22 @@ export function JobLink({ job, compact = false }) {
   );
 }
 
-async function getOpening(query, api) {
+async function getOpening(query, api, demo) {
   const params = new URLSearchParams(query);
   const key = params.get("ref") || "";
   if (!key && /^\d+$/.test(params.get("id")))
     return api("job/" + params.get("id"));
-  if (/^sample-[0-9]+$/.test(key)) {
+  // A public site only shows jobs that exist, never text supplied by a link.
+  if (demo && /^sample-[0-9]+$/.test(key)) {
     const sample = roles.find((r) => "sample-" + r.id === key);
     if (sample) return { ...sample, preview: true };
   }
-  if (key === "preview" && query.length < 60000 && params.get("title")) {
+  if (
+    demo &&
+    key === "preview" &&
+    query.length < 60000 &&
+    params.get("title")
+  ) {
     const fields = Object.fromEntries(
       previewFields.map((k) => [
         k,
@@ -180,8 +182,9 @@ export function SharedOpening({ c, query, api, Detail }) {
   const [job, setJob] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => {
+    if (c.info.demo === undefined) return;
     let active = true;
-    getOpening(query, api)
+    getOpening(query, api, c.info.demo)
       .then((item) => {
         if (active) {
           setError("");
@@ -195,7 +198,7 @@ export function SharedOpening({ c, query, api, Detail }) {
     return () => {
       active = false;
     };
-  }, [query, c.u]);
+  }, [query, c.u?.id, c.info.demo]);
   return (
     <section className="public-opening">
       <a className="browse-openings" href="#jobs">
@@ -249,7 +252,7 @@ export function SharedOpening({ c, query, api, Detail }) {
           )}
           <Detail c={c} j={job} />
           {!!job.mine && (
-            <a href="/talent/#company?tab=jobs" className="btn">
+            <a href={site.talent + "#company?tab=jobs"} className="btn">
               Manage job posts
             </a>
           )}

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { BellRing, CircleHelp, Zap } from "lucide-react";
 import { reveal } from "./motion.jsx";
-import { Modal, PlatformCredit } from "./web-common.jsx";
+import { Modal, PlatformCredit, site } from "./web-common.jsx";
 import { AlertNote } from "./profile-details.jsx";
 import "./home-closing.css";
 
@@ -31,11 +31,11 @@ const links = {
     ["Executive roles", "#builder?guide=executive"],
   ],
   "For employers": [
-    ["Handpick Talent", "/talent/"],
-    ["Post a job", "/talent/#post"],
-    ["Find talent", "/talent/#company?tab=talent"],
-    ["AI resume review", "/talent/#company?tab=ai"],
-    ["Interview studio", "/talent/#company?tab=interviews"],
+    ["Handpick Talent", site.talent],
+    ["Post a job", site.talent + "#post"],
+    ["Find talent", site.talent + "#company?tab=talent"],
+    ["AI resume review", site.talent + "#company?tab=ai"],
+    ["Interview studio", site.talent + "#company?tab=interviews"],
   ],
 };
 
@@ -129,6 +129,8 @@ export function HomeClosing({ c }) {
             <a href="#how-it-works">How it works</a>
             <a href="#privacy">Privacy policy</a>
             <a href="#cookies">Cookies</a>
+            <a href="#terms">Terms</a>
+            <a href="#refunds">Refunds</a>
             {c.info.demo && <small className="home-demo">Local demo</small>}
             <div className="home-credit">
               <Zap size={16} fill="currentColor" aria-hidden="true" />

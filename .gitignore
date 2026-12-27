@@ -22,5 +22,6 @@ cv-sources.json
 *.p12
 uploads/
 coverage/
+.vscode/
 Thumbs.db
 .DS_Store

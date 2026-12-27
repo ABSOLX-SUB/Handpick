@@ -211,7 +211,7 @@ test("only the job owner can publish to a connected account, with a stable publi
   );
   assert.equal(
     (await call("/j/" + ref)).headers.get("location"),
-    "/#job?ref=" + ref,
+    "https://jobs.example.com/#job?ref=" + ref,
   );
   assert.equal((await (await call()).json()).posts[0].state, "published");
 });

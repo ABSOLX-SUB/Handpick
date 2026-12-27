@@ -90,6 +90,7 @@ export const demoFor = (index) => {
     : examples[templates[index]?.layout % examples.length] || example;
 };
 export function ResumeStudio({
+  free,
   editing,
   guideLink,
   showGuide,
@@ -150,7 +151,8 @@ export function ResumeStudio({
               </h2>
               <p>
                 {layouts.length +
-                  " layouts in five colors. Add a photo and LinkedIn link, or keep it simple."}
+                  " layouts in five colors. Add a photo and LinkedIn link, or keep it simple."}{" "}
+                {free && "Get PDF and Word for free."}
               </p>
             </div>
             {resume && (
@@ -229,9 +231,7 @@ export function ResumeStudio({
                         sampleIndex={referenceSample(pick)}
                         draft={{ ...demoFor(pick), template: pick }}
                       />
-                      <span className="rs-choose">
-                        Use template
-                      </span>
+                      <span className="rs-choose">Use template</span>
                       {selected && (
                         <span className="rs-picked">
                           <Check size={15} />

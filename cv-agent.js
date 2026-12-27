@@ -7,6 +7,7 @@ import { candidates, roles } from "./company-sample.js";
 import { annotate, criteria } from "./fit.js";
 import { currencies } from "./talent.js";
 import { extract, labels } from "./matching.js";
+import { aiReview, maxRead, readCVs, skillTerms } from "./cv-reader.js";
 const nonce = () => randomBytes(32).toString("base64url");
 const digest = (s) => createHash("sha256").update(s).digest("base64url");
 const issue = (message, http = 400) =>
@@ -66,8 +67,11 @@ export async function python(data) {
         if (content.length > 32000000) child.kill();
       });
       child.on("error", fail);
-      child.on("close", (code) => {
-        if (code) return fail();
+      child.on("close", (code, signal) => {
+        if (code || signal) {
+          console.error("CV worker stopped", data.action, code ?? signal);
+          return fail();
+        }
         try {
           ok(JSON.parse(content));
         } catch {
@@ -209,7 +213,7 @@ function applyFacts(person, row) {
   const candidate = { ...person };
   if (candidate.years == null && years) {
     candidate.years = years.value;
-    candidate.minimumOnly = years.quote.includes("+");
+    candidate.minimumOnly = /\d\s*\+/.test(years.quote);
   }
   if (
     candidate.expected == null &&
@@ -226,6 +230,7 @@ function applyFacts(person, row) {
 function compareReview(a, b) {
   return (
     b.matches.length - a.matches.length ||
+    (b.proven || 0) - (a.proven || 0) ||
     b.met - a.met ||
     b.extras.length - a.extras.length ||
     b.related.length - a.related.length
@@ -244,6 +249,7 @@ export function installCV({
   base,
   env,
 }) {
+  const hosted = aiReview(env, demo);
   const imports = new Map(),
     pending = new Map();
   const clientId = env.DRIVE_CLIENT_ID || env.GOOGLE_CLIENT_ID;
@@ -321,6 +327,7 @@ export function installCV({
       drive: !!(clientId && secret) && !demo,
       database: databaseConfig(req.user?.id)?.type || null,
       example: demo,
+      ai: hosted,
       account: req.user?.id,
     }),
   );
@@ -493,13 +500,14 @@ export function installCV({
       "Use up to 600 characters for each list.",
     );
     const prefs = reviewPreferences(job, b.prefs ?? {}, check);
-    const required = extract(b.required),
-      preferred = extract(b.preferred).filter((k) => !required.includes(k));
+    const terms = hosted ? skillTerms : extract;
+    const required = terms(b.required),
+      preferred = terms(b.preferred).filter((k) => !required.includes(k));
     const unrecognized = (v) =>
       v
         .split(/[,;\n]+/)
         .map((s) => s.trim())
-        .filter((s) => s && !extract(s).length);
+        .filter((s) => s && !hosted && !extract(s).length);
     const unsupported = unrecognized(b.required);
     const ignored = [...unsupported, ...unrecognized(b.preferred)];
     check(
@@ -555,8 +563,13 @@ export function installCV({
             job.id,
           );
     };
-    const records = [],
-      rows = [];
+    const records = [];
+    let rows = [];
+    // Let the local pass find custom terms too, in case the AI cannot read a CV.
+    const vocabulary = Object.fromEntries([
+      ...labels,
+      ...[...required, ...preferred].map((s) => [s.toLowerCase(), s]),
+    ]);
     let volume = 0;
     const runBatch = async () => {
       if (!records.length) return;
@@ -564,10 +577,21 @@ export function installCV({
         action: "review",
         required,
         preferred,
-        labels: Object.fromEntries(labels),
+        labels: vocabulary,
         records,
+        blocks: hosted,
       });
       rows.push(...result.rows);
+      if (hosted) {
+        // Hold CV text only for the profiles the AI will read.
+        rows.sort(
+          (x, y) =>
+            y.matches.length - x.matches.length ||
+            y.extras.length - x.extras.length ||
+            y.related.length - x.related.length,
+        );
+        for (const row of rows.slice(maxRead)) delete row.blocks;
+      }
       records.length = 0;
       volume = 0;
     };
@@ -590,15 +614,40 @@ export function installCV({
       if (records.length >= 80 || volume > 10000000) await runBatch();
     }
     await runBatch();
+    let ai;
+    if (hosted) {
+      const names = new Map(
+        external ? [] : people().map((p) => [p.id, p.name]),
+      );
+      ({ rows, ai } = await readCVs({
+        env,
+        owner: uid || "preview",
+        rows,
+        required,
+        preferred,
+        stopped: () => res.destroyed,
+        // Account holders must agree first. Recruiters vouch for imported CVs.
+        load: (row) => ({
+          name: names.get(row.id),
+          blocks:
+            external ||
+            isPreview ||
+            one("SELECT 1 FROM users WHERE id=? AND aiConsent>0", row.id)
+              ? row.blocks || []
+              : [],
+        }),
+      }));
+      for (const row of rows) delete row.blocks;
+    }
     const current = new Map(
-      people().map(({ blocks, ...person }) => [person.id, person]),
+      people().map(({ blocks, status, ...person }) => [person.id, person]),
     );
     for (const row of rows) {
       if (current.has(row.id))
         current.set(row.id, applyFacts(current.get(row.id), row));
     }
     const result = annotate(
-      { requirements: required, preferred, ignored, unsupported, rows },
+      { requirements: required, preferred, ignored, unsupported, rows, ai },
       current,
       { ...prefs, compareArea: true },
       null,

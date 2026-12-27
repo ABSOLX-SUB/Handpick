@@ -1,11 +1,5 @@
 import React, { useState, useEffect } from "react";
-import {
-  Star,
-  Search,
-  Flag,
-  MapPin,
-  Pencil,
-} from "lucide-react";
+import { Star, Search, Flag, MapPin, Pencil } from "lucide-react";
 import { JobBadge } from "./job-badge.jsx";
 
 const measures = {
@@ -42,7 +36,8 @@ function CompanyOverview({ data, api }) {
   const post = data.jobs.find(
     (j) =>
       j.sourceKey &&
-      (!j.applyUrl || j.applyUrl.startsWith("https://jobs.smartrecruiters.com/")),
+      (!j.applyUrl ||
+        j.applyUrl.startsWith("https://jobs.smartrecruiters.com/")),
   );
   useEffect(() => {
     let current = true;
@@ -122,6 +117,7 @@ export default function Companies({ c, api, Modal }) {
   const name = new URLSearchParams(c.route.split("?")[1]).get("name");
   const [data, fill] = useState(null),
     [text, search] = useState(""),
+    [limit, setLimit] = useState(36),
     [editor, edit] = useState(null),
     [error, say] = useState(""),
     [rev, reload] = useState(0);
@@ -178,15 +174,19 @@ export default function Companies({ c, api, Modal }) {
             <Search />
             <input
               type="search"
+              name="company-search"
               value={text}
-              onChange={(e) => search(e.target.value)}
+              onChange={(e) => {
+                search(e.target.value);
+                setLimit(36);
+              }}
               placeholder="Search companies"
               aria-label="Search companies"
             />
           </label>
         </div>
         <div className="jobgrid">
-          {shown.map((d) => (
+          {shown.slice(0, limit).map((d) => (
             <a
               key={d.company}
               className="companytile dashpanel"
@@ -206,6 +206,20 @@ export default function Companies({ c, api, Modal }) {
             </a>
           ))}
         </div>
+        {shown.length > limit && (
+          <div className="more-jobs">
+            <button
+              className="btn outline"
+              onClick={() => setLimit((n) => n + 36)}
+            >
+              Show more companies
+            </button>
+            <small aria-live="polite">
+              Showing {Math.min(limit, shown.length)} of{" "}
+              {shown.length.toLocaleString()} companies
+            </small>
+          </div>
+        )}
         {!shown.length && <p>No companies found.</p>}
       </section>
     );
@@ -325,29 +339,37 @@ export default function Companies({ c, api, Modal }) {
           </article>
           <article className="dashpanel">
             <div className="panelhead">
-              <h3>Open jobs · {data.openings}</h3>
+              <h3>Open jobs · {data.openings.toLocaleString()}</h3>
               {c.u ? (
-                <a href={"#jobs?company=" + encodeURIComponent(name)}>View all</a>
+                <a href={"#jobs?company=" + encodeURIComponent(name)}>
+                  View all
+                </a>
               ) : (
-                <button className="accent" onClick={() => c.login("jobs?company=" + encodeURIComponent(name))}>
+                <button
+                  className="accent"
+                  onClick={() =>
+                    c.login("jobs?company=" + encodeURIComponent(name))
+                  }
+                >
                   Log in to view jobs
                 </button>
               )}
             </div>
-            {c.u && data.jobs.map((j) => (
-              <button
-                key={j.id}
-                className="dashline"
-                onClick={() => c.show({ kind: "job", job: j })}
-              >
-                <span>
-                  <b>{j.title}</b>
-                  <small>
-                    {j.location} · {j.mode}
-                  </small>
-                </span>
-              </button>
-            ))}
+            {c.u &&
+              data.jobs.map((j) => (
+                <button
+                  key={j.id}
+                  className="dashline"
+                  onClick={() => c.show({ kind: "job", job: j })}
+                >
+                  <span>
+                    <b>{j.title}</b>
+                    <small>
+                      {j.location} · {j.mode}
+                    </small>
+                  </span>
+                </button>
+              ))}
           </article>
         </aside>
       </div>
@@ -424,7 +446,7 @@ export default function Companies({ c, api, Modal }) {
                   {[1, 2, 3, 4, 5].map((n) => (
                     <button
                       type="button"
-                      aria-label={n + " stars"}
+                      aria-label={n + (n === 1 ? " star" : " stars")}
                       key={n}
                       aria-pressed={editor.rating === n}
                       onClick={() => edit({ ...editor, rating: n })}
