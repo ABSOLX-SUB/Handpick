@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   Send,
+  ShieldCheck,
   Sparkles,
   Users,
   X,
@@ -115,6 +116,12 @@ export default function Workspace({
               {!iconsOnly && "Edit company"}
             </a>
           )}
+          {c.info.admin && (
+            <a href="/admin/" title="Platform admin">
+              <ShieldCheck size={19} />
+              {!iconsOnly && "Platform admin"}
+            </a>
+          )}
           <a href={site.talent} title="Talent home">
             <House size={19} />
             {!iconsOnly && "Talent home"}
@@ -183,6 +190,11 @@ export default function Workspace({
           )}
         </header>
         <main className="dash">
+          {!!c.info.announcement && (
+            <p className="trial-note" role="status">
+              <b>Notice:</b> {c.info.announcement}
+            </p>
+          )}
           {!!trialEnds && (
             <p className="trial-note" role="status">
               <b>

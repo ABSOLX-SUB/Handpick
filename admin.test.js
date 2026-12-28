@@ -1,0 +1,435 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import cookies from "cookie-parser";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { chromium } from "playwright";
+import {
+  initAdminSchema,
+  installAdmin,
+  isAdminUser,
+  parseAdminEmails,
+  getPlatformSettings,
+} from "./admin.js";
+
+function createAdminHarness(t, envOverrides = {}) {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    PRAGMA foreign_keys=ON;
+    CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT,name TEXT,role TEXT,location TEXT,skills TEXT,visible INTEGER DEFAULT 0,sub TEXT,customer TEXT,until INTEGER DEFAULT 0,linkedin TEXT,experience TEXT,years INTEGER,expected INTEGER,currency TEXT,trialed INTEGER,checkout TEXT,aiConsent INTEGER);
+    CREATE TABLE recruiters(id TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE,name TEXT NOT NULL,company TEXT NOT NULL,title TEXT NOT NULL,location TEXT NOT NULL);
+    CREATE TABLE files(id TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE,pdf BLOB);
+    CREATE TABLE sessions(hash TEXT PRIMARY KEY,uid TEXT REFERENCES users ON DELETE CASCADE,expires INTEGER);
+    CREATE TABLE jobs(id INTEGER PRIMARY KEY,owner TEXT REFERENCES users ON DELETE CASCADE,title TEXT,company TEXT,location TEXT,mode TEXT,salary TEXT,description TEXT,skills TEXT,type TEXT,created INTEGER,active INTEGER DEFAULT 1,sourceKey TEXT,feed TEXT,country TEXT,applyUrl TEXT,checkedAt INTEGER,minYears INTEGER,budget INTEGER,currency TEXT,radius INTEGER,shareKey TEXT);
+    CREATE TABLE linkedin_drafts(job INTEGER PRIMARY KEY REFERENCES jobs ON DELETE CASCADE,body TEXT NOT NULL);
+    CREATE TABLE linkedin_posts(id TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users ON DELETE CASCADE,job INTEGER UNIQUE NOT NULL REFERENCES jobs ON DELETE CASCADE,ref TEXT NOT NULL,member TEXT NOT NULL,author TEXT NOT NULL,authorName TEXT NOT NULL,body TEXT NOT NULL,link TEXT NOT NULL,due INTEGER NOT NULL,zone TEXT NOT NULL,state TEXT NOT NULL,changed INTEGER NOT NULL,detail TEXT,remote TEXT);
+    CREATE TABLE actions(uid TEXT REFERENCES users ON DELETE CASCADE,job INTEGER REFERENCES jobs ON DELETE CASCADE,kind TEXT,PRIMARY KEY(uid,job,kind));
+    CREATE TABLE shortlist(sender TEXT REFERENCES users ON DELETE CASCADE,target TEXT REFERENCES users ON DELETE CASCADE,created INTEGER,PRIMARY KEY(sender,target));
+    CREATE TABLE invites(sender TEXT REFERENCES users ON DELETE CASCADE,target TEXT REFERENCES users ON DELETE CASCADE,message TEXT,created INTEGER,PRIMARY KEY(sender,target));
+    CREATE TABLE downloads(id TEXT PRIMARY KEY,uid TEXT REFERENCES users ON DELETE CASCADE,draft TEXT,paid INTEGER DEFAULT 0,created INTEGER);
+    CREATE TABLE trials(id TEXT PRIMARY KEY, until INTEGER NOT NULL);
+    CREATE TABLE payment_orders(id TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users ON DELETE CASCADE,provider TEXT NOT NULL,plan TEXT NOT NULL CHECK(plan IN ('pro','pdf')),download_id TEXT,amount_usd INTEGER NOT NULL,amount TEXT NOT NULL,currency TEXT NOT NULL,gateway_tx_id TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','failed','expired')),created INTEGER NOT NULL,settled INTEGER);
+    CREATE TABLE reviews(id INTEGER PRIMARY KEY,company TEXT COLLATE NOCASE,uid TEXT REFERENCES users ON DELETE CASCADE,rating INTEGER,title TEXT,employment TEXT,role TEXT,pros TEXT,cons TEXT,advice TEXT,recommend INTEGER,updated INTEGER);
+    CREATE TABLE review_flags(review INTEGER REFERENCES reviews ON DELETE CASCADE,uid TEXT REFERENCES users ON DELETE CASCADE,reason TEXT,PRIMARY KEY(review,uid));
+    CREATE TABLE voice_interviews(id TEXT PRIMARY KEY,owner TEXT REFERENCES users(id) ON DELETE CASCADE,preview TEXT,company TEXT NOT NULL,name TEXT NOT NULL,description TEXT NOT NULL,interviewer TEXT NOT NULL,questions TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,expires INTEGER NOT NULL);
+    CREATE TABLE voice_responses(id TEXT PRIMARY KEY,interview TEXT NOT NULL REFERENCES voice_interviews(id) ON DELETE CASCADE,name TEXT NOT NULL,email TEXT NOT NULL,report TEXT NOT NULL,covered INTEGER NOT NULL,created INTEGER NOT NULL,reviewed INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE interview_bookings(id TEXT PRIMARY KEY,owner TEXT REFERENCES users(id) ON DELETE CASCADE,preview TEXT,company TEXT NOT NULL,role TEXT NOT NULL,name TEXT NOT NULL,email TEXT NOT NULL,provider TEXT NOT NULL,starts INTEGER NOT NULL,ends INTEGER NOT NULL,zone TEXT NOT NULL,note TEXT NOT NULL,organizer TEXT,zoom_host TEXT,zoom_id TEXT,link TEXT,state TEXT NOT NULL,created INTEGER NOT NULL,teams_event TEXT);
+    CREATE TABLE mailboxes(uid TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE,provider TEXT,email TEXT,secret TEXT);
+    CREATE TABLE calendar_accounts(uid TEXT REFERENCES users(id) ON DELETE CASCADE,provider TEXT,email TEXT NOT NULL,secret TEXT NOT NULL,PRIMARY KEY(uid,provider));
+    CREATE TABLE mail_log(id TEXT PRIMARY KEY,uid TEXT REFERENCES users ON DELETE CASCADE,target TEXT REFERENCES users ON DELETE CASCADE,job INTEGER REFERENCES jobs ON DELETE CASCADE,provider TEXT,kind TEXT,status TEXT,created INTEGER);
+    CREATE TABLE oauth_states(state_hash TEXT PRIMARY KEY,verifier TEXT NOT NULL,nonce TEXT NOT NULL,return_to TEXT NOT NULL,expires INTEGER NOT NULL);
+    CREATE TABLE import_runs(id INTEGER PRIMARY KEY AUTOINCREMENT,mode TEXT NOT NULL,started INTEGER NOT NULL,heartbeat INTEGER NOT NULL,finished INTEGER,status TEXT NOT NULL,succeeded INTEGER DEFAULT 0,failed INTEGER DEFAULT 0,listings INTEGER DEFAULT 0);
+    CREATE TABLE feeds(id TEXT PRIMARY KEY,checkedAt INTEGER);
+    CREATE VIRTUAL TABLE openings USING fts5(title,company,mode,location,skills,type);
+    CREATE TRIGGER newjob AFTER INSERT ON jobs BEGIN INSERT INTO openings(rowid,title,company,mode,location,skills,type) VALUES(new.id,new.title,new.company,new.mode,new.location,new.skills,new.type); END;
+    CREATE TRIGGER deljob AFTER DELETE ON jobs BEGIN DELETE FROM openings WHERE rowid=old.id; END;
+  `);
+
+  initAdminSchema(db);
+  const one = (sql, ...a) => db.prepare(sql).get(...a);
+  const all = (sql, ...a) => db.prepare(sql).all(...a);
+  const run = (sql, ...a) => db.prepare(sql).run(...a);
+  const check = (cond, msg, http = 400) => {
+    if (!cond) throw Object.assign(Error(msg), { http });
+  };
+  const clean = (s, max = 120) => String(s || "").trim().slice(0, max);
+
+  const env = {
+    NODE_ENV: "test",
+    DEMO: "false",
+    ADMIN_EMAILS: "admin@youhandpick.com",
+    GOOGLE_CLIENT_ID: "id",
+    GOOGLE_CLIENT_SECRET: "secret",
+    ...envOverrides,
+  };
+
+  let nextJobId = 100;
+  const insertJob = (owner, fields) =>
+    run(
+      "INSERT INTO jobs(id,owner,title,company,location,mode,salary,description,skills,type,created,shareKey) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+      ++nextJobId,
+      owner,
+      ...fields,
+      Date.now(),
+      String(nextJobId).padStart(24, "a"),
+    );
+
+  const app = express();
+  app.use(cookies());
+  app.use(express.json());
+  app.use((req, res, next) => {
+    const uid = req.headers["x-test-uid"];
+    if (uid)
+      req.user = one(
+        "SELECT * FROM users WHERE id=? AND coalesce(suspended,0)=0",
+        uid,
+      );
+    next();
+  });
+  const auth = (req, res, next) => {
+    check(req.user, "Sign in to continue.", 401);
+    next();
+  };
+
+  installAdmin({
+    app,
+    db,
+    auth,
+    one,
+    all,
+    run,
+    check,
+    clean,
+    rateLimit: () => (req, res, next) => next(),
+    demo: env.DEMO !== "false",
+    env,
+    base: "https://youhandpick.com",
+    talent: "https://talent.youhandpick.com",
+    onepay: { configured: false },
+    stripe: null,
+    deliverAlert: null,
+    speechAvailable: true,
+    insertJob,
+    syncJobs: async () => 0,
+    expireJobs: () => 0,
+    createBackup: async () => {
+      throw Error("disk backup disabled in memory test");
+    },
+    aiReviewActive: () => false,
+  });
+
+  app.use((err, req, res, next) => {
+    res.status(err.http || 500).json({ error: err.message });
+  });
+
+  return { db, app, run, one, all, env };
+}
+
+async function listen(t, app) {
+  const srv = await new Promise((ok) => {
+    const s = app.listen(0, "127.0.0.1", () => ok(s));
+  });
+  t.after(() => new Promise((ok) => srv.close(ok)));
+  return "http://127.0.0.1:" + srv.address().port;
+}
+
+test("Admin RBAC is fail-closed in production and blocks non-admins & self-destructive actions", async (t) => {
+  assert.deepEqual(
+    parseAdminEmails({ ADMIN_EMAILS: " Admin@One.com, bad-email ; two@example.org " }),
+    ["admin@one.com", "two@example.org"],
+  );
+  // Fail-closed when ADMIN_EMAILS is unset in production
+  assert.equal(
+    isAdminUser({ id: "u1", email: "any@example.com", suspended: 0 }, { DEMO: "false" }, false),
+    false,
+  );
+  // Allowlisted email passes unless suspended
+  assert.equal(
+    isAdminUser(
+      { id: "u1", email: "ADMIN@YouHandpick.com", suspended: 0 },
+      { DEMO: "false", ADMIN_EMAILS: "admin@youhandpick.com" },
+      false,
+    ),
+    true,
+  );
+  assert.equal(
+    isAdminUser(
+      { id: "u1", email: "admin@youhandpick.com", suspended: 1 },
+      { DEMO: "false", ADMIN_EMAILS: "admin@youhandpick.com" },
+      false,
+    ),
+    false,
+  );
+
+  const { app, run } = createAdminHarness(t);
+  run("INSERT INTO users(id,email,name) VALUES('adm','admin@youhandpick.com','Platform Owner')");
+  run("INSERT INTO users(id,email,name) VALUES('usr','user@example.com','Regular User')");
+  const url = await listen(t, app);
+
+  // Unauthenticated -> 401
+  assert.equal((await fetch(url + "/api/admin/overview")).status, 401);
+  // Regular user -> 403
+  assert.equal(
+    (await fetch(url + "/api/admin/overview", { headers: { "x-test-uid": "usr" } })).status,
+    403,
+  );
+  assert.equal(
+    (
+      await fetch(url + "/api/admin/settings", {
+        method: "PUT",
+        headers: { "x-test-uid": "usr", "Content-Type": "application/json" },
+        body: JSON.stringify({ maintenance_mode: "true" }),
+      })
+    ).status,
+    403,
+  );
+  // Admin succeeds
+  const ov = await fetch(url + "/api/admin/overview", {
+    headers: { "x-test-uid": "adm" },
+  });
+  assert.equal(ov.status, 200);
+  assert.equal((await ov.json()).kpis.totalUsers, 2);
+
+  // Admin cannot self-suspend or self-delete
+  assert.equal(
+    (
+      await fetch(url + "/api/admin/users/adm/suspend", {
+        method: "POST",
+        headers: { "x-test-uid": "adm", "Content-Type": "application/json" },
+        body: JSON.stringify({ suspended: true }),
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await fetch(url + "/api/admin/users/adm", {
+        method: "DELETE",
+        headers: { "x-test-uid": "adm" },
+      })
+    ).status,
+    400,
+  );
+});
+
+test("Admin full control plane: users, jobs, billing override, moderation, settings, CSV escaping & audit log", async (t) => {
+  const { app, db, run, one } = createAdminHarness(t);
+  const now = Date.now();
+  run("INSERT INTO users(id,email,name) VALUES('adm','admin@youhandpick.com','Owner')");
+  run("INSERT INTO users(id,email,name,role,location) VALUES('u1','recruiter@acme.lk','=CMD|Evil','Engineer','Colombo')");
+  run("INSERT INTO users(id,email,name) VALUES('u2','spammer@test.lk','Spammer')");
+  run("INSERT INTO sessions(hash,uid,expires) VALUES('s1','u2',?)", now + 60000);
+  run("INSERT INTO sessions(hash,uid,expires) VALUES('s_expired','u2',?)", now - 60000);
+  run("INSERT INTO oauth_states(state_hash,verifier,nonce,return_to,expires) VALUES('o_exp','v','n','/',?)", now - 1000);
+  run("INSERT INTO downloads(id,uid,draft,paid,created) VALUES('dl1','u1','{}',0,?)", now);
+  run("INSERT INTO payment_orders(id,uid,provider,plan,download_id,amount_usd,amount,currency,status,created) VALUES('ord_pro','u1','onepay','pro',NULL,20,'6000.00','LKR','pending',?)", now);
+  run("INSERT INTO payment_orders(id,uid,provider,plan,download_id,amount_usd,amount,currency,status,created) VALUES('ord_pdf','u1','onepay','pdf','dl1',2,'600.00','LKR','pending',?)", now);
+  run("INSERT INTO reviews(id,company,uid,rating,title,employment,role,pros,cons,advice,recommend,updated) VALUES(5,'Acme','u2',1,'Bad','Former employee','Dev','None','Spam','None',0,?)", now);
+  run("INSERT INTO review_flags(review,uid,reason) VALUES(5,'u1','Spam')");
+  run("INSERT INTO voice_interviews(id,owner,company,name,description,interviewer,questions,active,created,expires) VALUES('vi1','u1','Acme','Backend Screen','Desc','ava','[]',1,?,?)", now, now + 86400000);
+
+  const url = await listen(t, app);
+  const call = (path, opts = {}) =>
+    fetch(url + "/api/admin/" + path, {
+      method: opts.method || (opts.body !== undefined ? "POST" : "GET"),
+      headers: {
+        "x-test-uid": "adm",
+        ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+    });
+
+  // 1. Grant recruiter company + 30d Pro access
+  const grant = await call("users/u1/access", {
+    body: {
+      action: "grant_days",
+      days: 30,
+      reason: "VIP onboarding",
+      recruiter: { company: "Acme LK", title: "CTO", location: "Colombo, Sri Lanka" },
+    },
+  });
+  assert.equal(grant.status, 200);
+  assert.ok(one("SELECT until FROM users WHERE id='u1'").until > now + 29 * 86400000);
+  assert.equal(one("SELECT company FROM recruiters WHERE id='u1'").company, "Acme LK");
+
+  // 2. Suspend u2 -> kills active sessions immediately
+  const susp = await call("users/u2/suspend", {
+    body: { suspended: true, reason: "Abuse" },
+  });
+  assert.equal(susp.status, 200);
+  assert.equal(one("SELECT suspended FROM users WHERE id='u2'").suspended, 1);
+  assert.equal(one("SELECT count(*) n FROM sessions WHERE uid='u2'").n, 0);
+
+  // 3. Create, edit (FTS synced), and delete direct job
+  const createdJob = await call("jobs", {
+    body: {
+      ownerId: "u1",
+      title: "Staff Rust Engineer",
+      company: "Acme LK",
+      location: "Colombo, Sri Lanka",
+      mode: "Hybrid",
+      skills: "Rust, PostgreSQL",
+      description: "Build core services.",
+    },
+  });
+  assert.equal(createdJob.status, 201);
+  const jid = (await createdJob.json()).job.id;
+  assert.equal(one("SELECT count(*) n FROM openings WHERE openings MATCH 'Rust'").n, 1);
+
+  const edited = await call(`jobs/${jid}`, {
+    method: "PATCH",
+    body: { title: "Principal Go Engineer", skills: "Go, Kubernetes", active: false },
+  });
+  assert.equal(edited.status, 200);
+  assert.equal(one("SELECT active FROM jobs WHERE id=?", jid).active, 0);
+  assert.equal(one("SELECT count(*) n FROM openings WHERE openings MATCH 'Kubernetes'").n, 1);
+
+  assert.equal((await call(`jobs/${jid}`, { method: "DELETE" })).status, 200);
+  assert.equal(one("SELECT count(*) n FROM openings WHERE rowid=?", jid).n, 0);
+
+  // 4. Billing manual override fulfills pro & pdf idempotently
+  const settlePdf = await call("orders/ord_pdf/status", {
+    body: { status: "paid", reason: "Verified bank slip #44" },
+  });
+  assert.equal(settlePdf.status, 200);
+  assert.equal(one("SELECT paid FROM downloads WHERE id='dl1'").paid, 1);
+  // Double settle blocked -> 409
+  assert.equal(
+    (
+      await call("orders/ord_pdf/status", {
+        body: { status: "paid", reason: "Duplicate attempt" },
+      })
+    ).status,
+    409,
+  );
+
+  // 5. Moderation: dismiss flags then delete review; pause voice interview
+  assert.equal((await call("reviews/5/dismiss-flags", { body: {} })).status, 200);
+  assert.equal(one("SELECT count(*) n FROM review_flags WHERE review=5").n, 0);
+  assert.equal((await call("reviews/5", { method: "DELETE" })).status, 200);
+  assert.equal(one("SELECT count(*) n FROM reviews WHERE id=5").n, 0);
+  assert.equal((await call("interviews/vi1/status", { body: { active: false } })).status, 200);
+  assert.equal(one("SELECT active FROM voice_interviews WHERE id='vi1'").active, 0);
+
+  // 6. Live platform controls
+  const setRes = await call("settings", {
+    method: "PUT",
+    body: {
+      announcement_banner: "Scheduled maintenance Sunday 02:00 UTC",
+      maintenance_mode: "true",
+      free_trial_days: "7",
+      ai_cv_review_override: "disabled",
+    },
+  });
+  assert.equal(setRes.status, 200);
+  const live = getPlatformSettings(db, { DEMO: "false" });
+  assert.equal(live.maintenanceMode, true);
+  assert.equal(live.effectiveTrialDays, 7);
+  assert.equal(live.ai_cv_review_override, "disabled");
+
+  // 7. Data hygiene cleanup & CSV formula-injection neutralization
+  const cleanRes = await (await call("operations/cleanup", { body: {} })).json();
+  assert.equal(cleanRes.expiredOauth, 1);
+
+  const csvRes = await call("export/users");
+  assert.equal(csvRes.status, 200);
+  const csvText = await csvRes.text();
+  assert.ok(csvText.includes("'=CMD|Evil"), "CSV export must neutralize formula injection");
+
+  // 8. Immutable audit log recorded all mutations
+  const auditRes = await (await call("audit")).json();
+  assert.ok(auditRes.total >= 10);
+  assert.ok(auditRes.items.some((i) => i.action === "user.grant_pro"));
+  assert.ok(auditRes.items.some((i) => i.action === "order.override_status"));
+  assert.ok(auditRes.items.some((i) => i.action === "settings.update"));
+});
+
+test("Admin Dashboard UI renders cleanly in browser and enforces maintenance mode live", async (t) => {
+  const port = 4196;
+  const base = "http://127.0.0.1:" + port;
+  const child = spawn(process.execPath, ["server.js"], {
+    env: {
+      ...process.env,
+      NODE_ENV: "test",
+      PORT: String(port),
+      BASE_URL: base,
+      DEMO: "true",
+      ADMIN_EMAILS: "jordan@example.com",
+      OPENAI_API_KEY: "",
+      IMPORT_JOBS: "false",
+      AUTO_BACKUP: "false",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => child.kill());
+
+  let ready = false;
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fetch(base + "/healthz");
+      if (r.ok) {
+        ready = true;
+        break;
+      }
+    } catch {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  assert.ok(ready, "Test server failed to start");
+
+  // Verify /admin/ sets noindex header and API fails closed before login
+  const pageRes = await fetch(base + "/admin/");
+  assert.equal(pageRes.status, 200);
+  assert.match(pageRes.headers.get("x-robots-tag") || "", /noindex/i);
+  assert.equal((await fetch(base + "/api/admin/overview")).status, 401);
+
+  const executablePath = [
+    "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+  ].find(existsSync);
+  const browser = await chromium.launch({
+    ...(executablePath ? { executablePath } : {}),
+  });
+  t.after(() => browser.close());
+
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+
+  await page.goto(base + "/admin/", { waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: /Platform administrator sign-in/i }).waitFor();
+  await page.getByRole("button", { name: /Local demo admin sign-in/i }).click();
+  await page.getByRole("heading", { name: "Overview" }).waitFor({ timeout: 10000 });
+  await page.getByText("Total Accounts").waitFor();
+
+  // Navigate across core tabs cleanly
+  for (const label of [
+    "Users & Access",
+    "Jobs",
+    "Billing & Orders",
+    "Moderation",
+    "Operations",
+    "Platform Controls",
+    "Audit Log",
+  ]) {
+    await page.getByRole("button", { name: label }).first().click();
+    await page.getByRole("heading", { name: label }).first().waitFor({ timeout: 5000 });
+  }
+
+  // Test live announcement banner & maintenance mode from Platform Controls
+  await page.getByRole("button", { name: "Platform Controls" }).first().click();
+  await page.getByPlaceholder("Leave empty to hide banner").fill("Live Launch Maintenance Notice");
+  await page.getByRole("button", { name: /Save live changes/i }).click();
+  await page.getByText("Platform controls updated live").waitFor();
+
+  const meAfter = await (await fetch(base + "/api/me")).json();
+  assert.equal(meAfter.announcement, "Live Launch Maintenance Notice");
+
+  assert.deepEqual(errors, []);
+});

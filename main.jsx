@@ -416,6 +416,20 @@ function App() {
     }[page] || <Home c={c} />;
   return (
     <>
+      {!!info.announcement && (
+        <div
+          role="status"
+          style={{
+            background: "#141414",
+            color: "#ffffff",
+            fontSize: "13.5px",
+            textAlign: "center",
+            padding: "9px 16px",
+          }}
+        >
+          {info.announcement}
+        </div>
+      )}
       <header className="shell top">
         <Brand talent={hiring(page)} />
         {companyPage ? (
@@ -2074,12 +2088,19 @@ function Account({ c, instant }) {
             <LinkedInLink value={u.linkedin} />
           </div>
         </div>
-        <button
-          className="btn outline"
-          onClick={() => c.run(() => end("logout"))}
-        >
-          Log out
-        </button>
+        <div className="row" style={{ gap: "10px" }}>
+          {info.admin && (
+            <a className="btn" href="/admin/">
+              Admin console
+            </a>
+          )}
+          <button
+            className="btn outline"
+            onClick={() => c.run(() => end("logout"))}
+          >
+            Log out
+          </button>
+        </div>
       </div>
       <p>
         {[

@@ -61,6 +61,7 @@ export function googleAuthConfig(env, base) {
 
 // Strict allow-list prevents open redirects on post-login return.
 export function normalizeReturn(from) {
+  if (from === "admin") return "/admin/";
   return from === "talent" ? "/talent/" : "/";
 }
 
@@ -76,14 +77,20 @@ export function sanitizeName(name, email) {
 }
 
 function redirectError(target, code) {
-  const base = normalizeReturn(target === "/talent/" ? "talent" : "");
+  const base = normalizeReturn(
+    target === "/admin/" ? "admin" : target === "/talent/" ? "talent" : "",
+  );
+  if (base === "/admin/")
+    return "/admin/?error=" + encodeURIComponent(code);
   return base === "/talent/"
     ? "/talent/?error=" + encodeURIComponent(code) + "#signin"
     : "/?error=" + encodeURIComponent(code);
 }
 
 function redirectSigned(target) {
-  const base = normalizeReturn(target === "/talent/" ? "talent" : "");
+  const base = normalizeReturn(
+    target === "/admin/" ? "admin" : target === "/talent/" ? "talent" : "",
+  );
   return base + "?signed=1";
 }
 
@@ -115,9 +122,11 @@ export function installGoogleAuth({
   const site = (path) =>
     !env.TALENT_URL
       ? path
-      : path.startsWith("/talent/")
-        ? env.TALENT_URL + path.slice(7)
-        : config.origin + path;
+      : path.startsWith("/admin/")
+        ? env.TALENT_URL + path
+        : path.startsWith("/talent/")
+          ? env.TALENT_URL + path.slice(7)
+          : config.origin + path;
   const makeClient =
     createClient ||
     (() =>
@@ -172,7 +181,8 @@ export function installGoogleAuth({
     if (!from && typeof req.headers.referer === "string") {
       try {
         const ref = new URL(req.headers.referer);
-        if (
+        if (ref.pathname.startsWith("/admin")) from = "admin";
+        else if (
           ref.origin === env.TALENT_URL ||
           (ref.origin === config.origin && ref.pathname.startsWith("/talent"))
         )
@@ -259,7 +269,11 @@ export function installGoogleAuth({
     }
 
     const returnTo = normalizeReturn(
-      pending.return_to === "/talent/" ? "talent" : "",
+      pending.return_to === "/admin/"
+        ? "admin"
+        : pending.return_to === "/talent/"
+          ? "talent"
+          : "",
     );
 
     if (typeof req.query.error === "string" && req.query.error) {
@@ -339,6 +353,10 @@ export function installGoogleAuth({
       login(req, res, "g" + hash(profile.sub), displayName, email);
       return res.redirect(site(redirectSigned(returnTo)));
     } catch (err) {
+      if (err?.code === "suspended" || err?.code === "registrations_closed") {
+        logFailure(err.code);
+        return res.redirect(site(redirectError(returnTo, err.code)));
+      }
       const codeName =
         err?.response?.data?.error || err?.code || err?.name || "exchange";
       logFailure(

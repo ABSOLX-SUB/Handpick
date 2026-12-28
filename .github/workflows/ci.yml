@@ -106,6 +106,7 @@ jobs:
         run: |
           test -f dist/index.html
           test -f handpick-talent/dist/index.html
+          test -f handpick-admin/dist/index.html
 
       - name: Run full test suite (unit, OAuth, OnePay, Python CV & Playwright E2E)
         run: npm test
@@ -178,8 +179,12 @@ jobs:
 
           HOME_STATUS=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4080/)
           TALENT_STATUS=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4080/talent/)
+          ADMIN_STATUS=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4080/admin/)
+          ADMIN_API_STATUS=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4080/api/admin/overview)
           test "$HOME_STATUS" -eq 200
           test "$TALENT_STATUS" -eq 200
+          test "$ADMIN_STATUS" -eq 200
+          test "$ADMIN_API_STATUS" -eq 401
 
           docker exec "$CID" npm run backup
           echo "Docker production smoke test PASSED."
