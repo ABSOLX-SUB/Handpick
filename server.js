@@ -484,6 +484,7 @@ app.get("/api/me", async (req, res) => {
         ? onepay.config.lkrRate
         : null,
     trialLength: currentTrialDays,
+    plans: liveSettings.plans,
     trialDays: currentTrialDays,
     privacy: {
       version: noticeVersion,
@@ -511,7 +512,6 @@ app.get("/api/me", async (req, res) => {
     trialDays: trial ? 0 : currentTrialDays,
     offers: offerChoice(db, id),
     alerts: { enabled: alertPreference(db, id), configured: !!deliverAlert },
-    plans: liveSettings.plans,
     user: {
       ...one(
         "SELECT " +

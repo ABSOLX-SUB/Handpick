@@ -426,6 +426,11 @@ test("The live site runs the real hiring flow with nothing simulated", async (t)
   const boss = await visitor("boss");
   await boss.goto(base + "/talent/");
   await boss.getByText("No card needed").first().waitFor();
+  // Visitors can read the prices before signing in.
+  await boss.getByText("How much does Handpick Talent cost?").click();
+  await boss
+    .getByText("Starter is $100 a month with up to 3 active jobs.")
+    .waitFor();
   assert.doesNotMatch(await text(boss), fake);
   // The dashboard address asks a visitor to sign in. There is no sample one.
   await boss.goto(base + "/talent/#company?tab=ai");
