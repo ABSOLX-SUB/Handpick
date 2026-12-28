@@ -1,4 +1,4 @@
-FROM node:24-trixie-slim AS build
+FROM node:26-trixie-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY handpick-talent/package.json handpick-talent/
@@ -8,7 +8,7 @@ RUN ONNXRUNTIME_NODE_INSTALL=skip npm ci
 COPY . .
 RUN npm run build && npm run setup:speech && npm prune --omit=dev
 
-FROM node:24-trixie-slim
+FROM node:26-trixie-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends chromium python3 python3-venv fonts-liberation fonts-noto-core \
   && rm -rf /var/lib/apt/lists/*
