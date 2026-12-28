@@ -263,6 +263,19 @@ test("Admin full control plane: users, jobs, billing override, moderation, setti
   assert.equal(one("SELECT suspended FROM users WHERE id='u2'").suspended, 1);
   assert.equal(one("SELECT count(*) n FROM sessions WHERE uid='u2'").n, 0);
 
+  // Admins can withdraw consent and visibility, but only the user can give them
+  for (const body of [{ visible: true }, { aiConsent: true }, { visible: false, aiConsent: true }])
+    assert.equal((await call("users/u1/profile", { body })).status, 403);
+  run("UPDATE users SET visible=1, aiConsent=? WHERE id='u1'", now);
+  assert.equal(
+    (await call("users/u1/profile", { body: { visible: false, aiConsent: false } })).status,
+    200,
+  );
+  assert.deepEqual(
+    { ...one("SELECT visible, aiConsent FROM users WHERE id='u1'") },
+    { visible: 0, aiConsent: null },
+  );
+
   // 3. Create, edit (FTS synced), and delete direct job
   const createdJob = await call("jobs", {
     body: {
@@ -430,6 +443,27 @@ test("Admin Dashboard UI renders cleanly in browser and enforces maintenance mod
 
   const meAfter = await (await fetch(base + "/api/me")).json();
   assert.equal(meAfter.announcement, "Live Launch Maintenance Notice");
+
+  // Maintenance blocks new activity but never payment confirmations
+  const on = await page.evaluate(() =>
+    fetch("/api/admin/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ maintenance_mode: "true" }),
+    }).then((r) => r.status),
+  );
+  assert.equal(on, 200);
+  const post = async (path) =>
+    (
+      await fetch(base + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      })
+    ).status;
+  assert.equal(await post("/api/trial"), 503);
+  assert.equal(await post("/api/confirm"), 401);
+  assert.equal(await post("/stripe-events"), 400);
 
   assert.deepEqual(errors, []);
 });

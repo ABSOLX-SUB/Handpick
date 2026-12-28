@@ -363,7 +363,8 @@ app.use(
     if (
       req.method !== "GET" &&
       !req.path.startsWith("/admin") &&
-      !["/logout", "/demo"].includes(req.path)
+      // Customers returning from checkout must still get what they paid for.
+      !["/logout", "/demo", "/confirm"].includes(req.path)
     ) {
       const liveSettings = getPlatformSettings(db, env);
       if (liveSettings.maintenanceMode && !isAdminUser(req.user, env, demo)) {

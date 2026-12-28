@@ -645,40 +645,42 @@ export function UsersPanel({ notify, currentUserId }) {
             <div className="drawer-section">
               <h3>Profile Visibility, Consent &amp; Sessions</h3>
               <div className="row-actions">
-                <button
-                  type="button"
-                  className="btn sm"
-                  disabled={busy}
-                  onClick={() =>
-                    act(
-                      () =>
-                        adminApi(`users/${encodeURIComponent(detail.user.id)}/profile`, {
-                          body: { visible: !detail.user.visible },
-                        }),
-                      detail.user.visible
-                        ? "Hidden from talent directory"
-                        : "Made discoverable in talent directory",
-                    )
-                  }
-                >
-                  {detail.user.visible ? "Hide from directory" : "Show in directory"}
-                </button>
-                <button
-                  type="button"
-                  className="btn sm"
-                  disabled={busy}
-                  onClick={() =>
-                    act(
-                      () =>
-                        adminApi(`users/${encodeURIComponent(detail.user.id)}/profile`, {
-                          body: { aiConsent: !detail.user.aiConsent },
-                        }),
-                      detail.user.aiConsent ? "Cleared AI consent" : "Enabled AI consent",
-                    )
-                  }
-                >
-                  {detail.user.aiConsent ? "Revoke AI consent" : "Grant AI consent"}
-                </button>
+                {Boolean(detail.user.visible) && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={busy}
+                    onClick={() =>
+                      act(
+                        () =>
+                          adminApi(`users/${encodeURIComponent(detail.user.id)}/profile`, {
+                            body: { visible: false },
+                          }),
+                        "Hidden from talent directory",
+                      )
+                    }
+                  >
+                    Hide from directory
+                  </button>
+                )}
+                {Boolean(detail.user.aiConsent) && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={busy}
+                    onClick={() =>
+                      act(
+                        () =>
+                          adminApi(`users/${encodeURIComponent(detail.user.id)}/profile`, {
+                            body: { aiConsent: false },
+                          }),
+                        "Cleared AI consent",
+                      )
+                    }
+                  >
+                    Revoke AI consent
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn sm"

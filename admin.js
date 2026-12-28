@@ -635,14 +635,14 @@ export function installAdmin({
     const b = req.body || {};
     const updates = [];
     const vals = [];
-    if (typeof b.visible === "boolean") {
-      updates.push("visible=?");
-      vals.push(Number(b.visible));
-    }
-    if (typeof b.aiConsent === "boolean") {
-      updates.push("aiConsent=?");
-      vals.push(b.aiConsent ? Date.now() : 0);
-    }
+    check(
+      b.visible !== true && b.aiConsent !== true,
+      "Only the user can turn on AI consent or directory visibility.",
+      403,
+    );
+    if (b.visible === false) updates.push("visible=0");
+    // NULL, not 0, so the user's next consent records a new time.
+    if (b.aiConsent === false) updates.push("aiConsent=NULL");
     if (typeof b.name === "string" && b.name.trim()) {
       updates.push("name=?");
       vals.push(clean(b.name, 120));
