@@ -62,6 +62,7 @@ import {
   site,
   useAccount,
   jobAllowance,
+  PlanCard,
 } from "./web-common.jsx";
 import { ScrollTop, reveal, pressCard, scrollBehavior } from "./motion.jsx";
 import { JobBadge } from "./job-badge.jsx";
@@ -2013,11 +2014,7 @@ function RecruiterPlan({ c }) {
   return (
     <section className="inner center">
       <h2>{pro ? "Recruiter plans" : "Start hiring with Handpick"}</h2>
-      <p>
-        Every plan includes posting jobs, searching the candidate directory,
-        inviting talent and reviewing applicants. Bigger plans keep more jobs
-        open at once.
-      </p>
+      <p>Post an opening or search the directory for your next hire.</p>
       {!!c.u.trialEnds && !c.u.pro && (
         <p className="trial-note" role="status">
           <b>Your free trial ended on {shortDate(c.u.trialEnds)}.</b> Nothing
@@ -2032,11 +2029,6 @@ function RecruiterPlan({ c }) {
           )}
         </p>
       )}
-      {trial > 0 && (
-        <button className="btn primary" onClick={() => c.checkout("pro")}>
-          Start free trial
-        </button>
-      )}
       {pro && !current && (
         <p className="trial-note" role="status">
           Your current access has no job limit. You can choose a plan when it
@@ -2045,21 +2037,23 @@ function RecruiterPlan({ c }) {
       )}
       <div className="plans">
         {plans.map((plan, i) => (
-          <article className="plan" key={plan.id}>
-            <h3>{plan.name}</h3>
-            <h2>{"$" + plan.monthlyUSD.toLocaleString("en-US")}</h2>
-            <p>per month</p>
-            <hr />
-            <div className="row benefit">
-              <Check size={18} />
-              {jobAllowance(i === owned ? current.jobs : plan.jobs)}
-            </div>
+          <PlanCard
+            key={plan.id}
+            plan={i === owned ? { ...plan, jobs: current.jobs } : plan}
+            trial={trial}
+          >
             {i === owned ? (
               <p>
                 <b>Your current plan</b>
               </p>
+            ) : trial ? (
+              <button
+                className="btn fullbtn"
+                onClick={() => c.checkout("pro")}
+              >
+                Start free trial
+              </button>
             ) : (
-              !trial &&
               !closed &&
               (!pro || (upgrades && i > owned)) && (
                 <button
@@ -2071,7 +2065,7 @@ function RecruiterPlan({ c }) {
                 </button>
               )
             )}
-          </article>
+          </PlanCard>
         ))}
       </div>
       <p>

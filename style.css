@@ -718,8 +718,6 @@ input[readonly] {
 }
 .plan {
   padding: 34px 26px;
-}
-.plan:last-child {
   background: #ffe4e1;
   border-color: #ffe4e1;
 }

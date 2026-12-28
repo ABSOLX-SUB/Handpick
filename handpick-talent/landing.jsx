@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import {
-  jobAllowance,
+  PlanCard,
   PlatformCredit,
   site,
   TalentBrand,
@@ -494,31 +494,19 @@ export default function Landing({ user, demo, trial, trialLength, plans = [] }) 
             <h2>
               Plans for <em>every team</em>
             </h2>
-            <p>
-              Every plan includes all recruiter tools. Bigger plans keep more
-              jobs open at once.
-              {offer && " Try it free for " + trial + " days first, no card needed."}
-            </p>
+            <p>Every plan includes all recruiter tools. Prices in USD.</p>
             <div className="plans">
               {plans.map((plan) => (
-                <article className="plan" key={plan.id}>
-                  <h3>{plan.name}</h3>
-                  <h2>{"$" + plan.monthlyUSD.toLocaleString("en-US")}</h2>
-                  <p>USD per month</p>
-                  <hr />
-                  <div className="row benefit">
-                    <Check size={18} />
-                    {jobAllowance(plan.jobs)}
-                  </div>
-                </article>
+                <PlanCard key={plan.id} plan={plan} trial={offer ? trial : 0}>
+                  <a
+                    className="btn fullbtn"
+                    href={user?.pro ? site.jobs + "#plans" : start}
+                  >
+                    {user?.pro ? "See my plan" : cta}
+                  </a>
+                </PlanCard>
               ))}
             </div>
-            <a
-              className="btn primary"
-              href={user?.pro ? site.jobs + "#plans" : start}
-            >
-              {user?.pro ? "See my plan" : cta}
-            </a>
           </section>
         )}
         <section className="ht-width ht-cta">

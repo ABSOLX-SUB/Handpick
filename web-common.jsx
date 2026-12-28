@@ -3,7 +3,7 @@ import React, {
   useRef as ref,
   useState as state,
 } from "react";
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 
 export function PlatformCredit() {
   return (
@@ -27,6 +27,32 @@ export const jobAllowance = (jobs) =>
   jobs === null
     ? "Unlimited active jobs"
     : "Up to " + jobs + " active job" + (jobs === 1 ? "" : "s");
+
+export function PlanCard({ plan, trial, children }) {
+  return (
+    <article className="plan">
+      <h3>{plan.name}</h3>
+      <h2>{"$" + plan.monthlyUSD.toLocaleString("en-US")}</h2>
+      <p>
+        Per month
+        {trial > 0 && " · First " + trial + " days free, no card"}
+      </p>
+      <hr />
+      {[
+        jobAllowance(plan.jobs),
+        "Post jobs and share direct links",
+        "Find talent in the candidate directory",
+        "Invite talent and review applicants",
+      ].map((benefit) => (
+        <div className="row benefit" key={benefit}>
+          <Check size={18} />
+          {benefit}
+        </div>
+      ))}
+      {children}
+    </article>
+  );
+}
 
 export function TalentBrand({ href = site.talent }) {
   return (
