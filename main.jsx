@@ -61,6 +61,7 @@ import {
   shortDate,
   site,
   useAccount,
+  jobAllowance,
 } from "./web-common.jsx";
 import { ScrollTop, reveal, pressCard, scrollBehavior } from "./motion.jsx";
 import { JobBadge } from "./job-badge.jsx";
@@ -2001,10 +2002,6 @@ function Profile({ c, query }) {
     </section>
   );
 }
-const jobAllowance = (jobs) =>
-  jobs === null
-    ? "Unlimited active jobs"
-    : "Up to " + jobs + " active job" + (jobs === 1 ? "" : "s");
 function RecruiterPlan({ c }) {
   const { trialDays, billing, privacy, plans, paymentProvider } = c.info;
   const { pro, plan: current } = c.u;

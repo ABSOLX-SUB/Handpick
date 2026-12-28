@@ -259,7 +259,7 @@ test(
       .locator(".ht-sample")
       .getByText("Hi " + contact.split(" ")[0] + ",")
       .waitFor();
-    assert.doesNotMatch(await p.locator("body").innerText(), /\$(100|250)/);
+    assert.deepEqual(await p.locator("#pricing .plan h2").allInnerTexts(), ["$100", "$250", "$500"]);
     await click(p, "Explore demo");
     await wait(p, "Company dashboard");
     await p.getByRole("button", { name: "Collapse sidebar" }).click();
@@ -314,7 +314,7 @@ test(
     await wait(p, "Your hiring profile");
     assert.doesNotMatch(
       await p.locator("body").innerText(),
-      /job seeker|Find jobs|Resume builder|\$(100|250)/i,
+      /job seeker|Find jobs|Resume builder/i,
     );
     await p.locator("input[name=company]").fill("Studio Test");
     await p.locator("input[name=title]").fill("Hiring lead");

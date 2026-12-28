@@ -426,7 +426,26 @@ test("The live site runs the real hiring flow with nothing simulated", async (t)
   const boss = await visitor("boss");
   await boss.goto(base + "/talent/");
   await boss.getByText("No card needed").first().waitFor();
-  // Visitors can read the prices before signing in.
+  // Visitors can see the plans before signing in.
+  await click(boss, "Pricing");
+  assert.deepEqual(
+    await boss.locator("#pricing .plan h2").allInnerTexts(),
+    ["$100", "$250", "$500"],
+  );
+  for (const [name, width] of [["landing-phone", 390], ["landing", 1280], ["landing-tight", 1020]]) {
+    await boss.setViewportSize({ width, height: 800 });
+    assert.ok(
+      await boss.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      "No sideways scroll at " + width,
+    );
+    if (process.env.SHOTS) {
+      await boss.locator("#pricing").screenshot({ path: process.env.SHOTS + "/" + name + ".png" });
+      await boss.locator(".ht-header").screenshot({ path: process.env.SHOTS + "/" + name + "-head.png" });
+    }
+  }
+  if (process.env.SHOTS)
+    await boss.screenshot({ path: process.env.SHOTS + "/landing-view.png" });
+  await boss.setViewportSize({ width: 1280, height: 720 });
   await boss.getByText("How much does Handpick Talent cost?").click();
   await boss
     .getByText("Starter is $100 a month with up to 3 active jobs.")

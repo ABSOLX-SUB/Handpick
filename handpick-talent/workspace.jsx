@@ -14,6 +14,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Tag,
   Users,
   X,
 } from "lucide-react";
@@ -114,6 +115,12 @@ export default function Workspace({
             <a href={site.jobs + "#recruiter?from=talent"} title="Edit company">
               <Building2 size={19} />
               {!iconsOnly && "Edit company"}
+            </a>
+          )}
+          {live && (
+            <a href={site.jobs + "#plans"} title="Plans and pricing">
+              <Tag size={19} />
+              {!iconsOnly && "Plans and pricing"}
             </a>
           )}
           {c.info.admin && (

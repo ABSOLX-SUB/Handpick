@@ -23,6 +23,11 @@ export const shortDate = (time) =>
     month: "long",
   });
 
+export const jobAllowance = (jobs) =>
+  jobs === null
+    ? "Unlimited active jobs"
+    : "Up to " + jobs + " active job" + (jobs === 1 ? "" : "s");
+
 export function TalentBrand({ href = site.talent }) {
   return (
     <a className="talent-brand" href={href} aria-label="Handpick Talent">

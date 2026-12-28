@@ -13,7 +13,12 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { PlatformCredit, site, TalentBrand } from "../web-common.jsx";
+import {
+  jobAllowance,
+  PlatformCredit,
+  site,
+  TalentBrand,
+} from "../web-common.jsx";
 import { candidates, roles } from "../company-sample.js";
 import { WhyHandpick, HiringGuide } from "./story.jsx";
 import { InterviewSection } from "./interviews.jsx";
@@ -289,6 +294,7 @@ export default function Landing({ user, demo, trial, trialLength, plans = [] }) 
           </button>
           <button onClick={() => jump("process")}>How it works</button>
           <button onClick={() => jump("interviews")}>Interviews</button>
+          <button onClick={() => jump("pricing")}>Pricing</button>
           <button onClick={() => jump("faq")}>FAQs</button>
         </div>
         <div className="ht-buttons">
@@ -483,6 +489,38 @@ export default function Landing({ user, demo, trial, trialLength, plans = [] }) 
           }}
         />
         <InterviewSection />
+        {!!plans.length && (
+          <section id="pricing" className="ht-width ht-section ht-pricing">
+            <h2>
+              Plans for <em>every team</em>
+            </h2>
+            <p>
+              Every plan includes all recruiter tools. Bigger plans keep more
+              jobs open at once.
+              {offer && " Try it free for " + trial + " days first, no card needed."}
+            </p>
+            <div className="plans">
+              {plans.map((plan) => (
+                <article className="plan" key={plan.id}>
+                  <h3>{plan.name}</h3>
+                  <h2>{"$" + plan.monthlyUSD.toLocaleString("en-US")}</h2>
+                  <p>USD per month</p>
+                  <hr />
+                  <div className="row benefit">
+                    <Check size={18} />
+                    {jobAllowance(plan.jobs)}
+                  </div>
+                </article>
+              ))}
+            </div>
+            <a
+              className="btn primary"
+              href={user?.pro ? site.jobs + "#plans" : start}
+            >
+              {user?.pro ? "See my plan" : cta}
+            </a>
+          </section>
+        )}
         <section className="ht-width ht-cta">
           <div>
             <h2>
