@@ -1,8 +1,9 @@
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { recruiterRate } from "./recruiter-pricing.js";
+import { grantMonth, plansSetting, recruiterPlans } from "./recruiter-plans.js";
 import { templates, layouts, palettes, example, resumeHTML } from "./resume.js";
 import { resumeExamples, exampleDraft } from "./resume-examples.js";
 import {
@@ -165,10 +166,10 @@ async function startMarket(t, port) {
   t.after(() => b.close());
   const post = (page, route, data) =>
     page.request.post(base + "api/" + route, { data });
-  async function startTrial(page, monthlyUSD) {
+  async function startTrial(page) {
     const dialog = page.locator("dialog");
     await dialog.getByText("No card details needed.").waitFor();
-    await dialog.getByText("$" + monthlyUSD + " a month").waitFor();
+    await dialog.getByText("Paid plans start at $100 a month").waitFor();
     assert.equal(await dialog.locator("input").count(), 0);
     await click(page, "Start free trial, no card");
     await page.waitForURL(base + "talent/#company");
@@ -319,19 +320,10 @@ test(
     await p.locator("input[name=title]").fill("Hiring lead");
     await p.locator("input[name=location]").fill("Galle, Sri Lanka");
     await click(p, "Save profile");
-    await wait(p, "$100");
-    assert.equal(await p.locator(".plan").count(), 1);
-    await click(p, "Edit company location");
-    await p.locator("input[name=location]").fill("Kandy, Sri Lanka");
-    await click(p, "Save changes");
-    await wait(p, "$100");
-    await p
-      .locator(".rate-context")
-      .filter({ hasText: /Kandy, Sri Lanka/ })
-      .waitFor();
-    assert.equal(await p.locator(".plan").count(), 1);
+    await p.locator(".plan").nth(2).waitFor();
+    assert.deepEqual(await p.locator(".plan h2").allInnerTexts(), ["$100", "$250", "$500"]);
     await p.close();
-    // A Sri Lankan company gets its local quote even with an overseas device.
+    // Every company sees the same plans, wherever it is.
     const domestic = await b.newPage({ timezoneId: "Asia/Dubai" });
     domestic.setDefaultTimeout(7500);
     assert.equal(
@@ -346,10 +338,9 @@ test(
     });
     assert.equal(company.status(), 200);
     await domestic.goto(base + "#talent");
-    await wait(domestic, "$100");
-    assert.doesNotMatch(await domestic.locator("body").innerText(), /\$250/);
+    await wait(domestic, "$500");
     await click(domestic, "Start free trial");
-    await startTrial(domestic, 100);
+    await startTrial(domestic);
     await wait(domestic, "Company dashboard");
     await domestic.close();
   },
@@ -361,7 +352,7 @@ test("Connect with us returns a new private profile to the full job", { timeout:
   await post(owner, "recruiter", {
     name: "Recruiter", title: "Owner", company: "Studio", location: "Colombo, Sri Lanka",
   });
-  await post(owner, "checkout", { plan: "pro", monthlyUSD: 100 });
+  await post(owner, "checkout", { plan: "pro", tier: "business", monthlyUSD: 500 });
   const description = "Build mobile apps. Help maintain our design system. Test release builds.";
   const { id, shareKey } = await (await post(owner, "jobs", {
     title: "Mobile Engineer", company: "Studio", location: "Colombo, Sri Lanka",
@@ -423,7 +414,7 @@ test(
     await post(recruiter, "recruiter", {
       name: "Recruiter", title: "Owner", company: "Studio", location: "Colombo, Sri Lanka",
     });
-    await post(recruiter, "checkout", { plan: "pro", monthlyUSD: 100 });
+    await post(recruiter, "checkout", { plan: "pro", tier: "business", monthlyUSD: 500 });
     for (let n = 1; n <= 32; n++) {
       const job = await post(recruiter, "jobs", {
         title: "Developer " + n, location: "Colombo, Sri Lanka", mode: "Hybrid",
@@ -949,18 +940,17 @@ test(
     assert.equal(await r.locator('a[href="#pricing"]').count(), 0);
     await click(r, "Save profile");
     await wait(r, "$250");
-    assert.doesNotMatch(await r.locator("body").innerText(), /\$100/);
     await click(r, "Start free trial");
     await wait(r, "Start free trial, no card");
     assert.equal(
       (
         await r.request.post(base + "api/checkout", {
-          data: { plan: "pro", monthlyUSD: 100, location: "Colombo" },
+          data: { plan: "pro", tier: "growth", monthlyUSD: 100 },
         })
       ).status(),
       409,
     );
-    await startTrial(r, 250);
+    await startTrial(r);
     await r
       .getByRole("link", { name: "Handpick Talent", exact: true })
       .waitFor();
@@ -995,7 +985,6 @@ test(
     await click(r, "Save draft");
     await wait(r, "Draft saved. You can find it in LinkedIn posts.");
     assert.equal((await json(r, "me")).posted[0].linkedinDraft, edited);
-    assert.equal((await json(r, "me")).recruiterRate.monthlyUSD, 250);
     const url = base + "#job?ref=" + posted.shareKey;
     assert.equal(await r.locator(".new-opening input").inputValue(), url);
     await r.evaluate(() =>
@@ -1544,34 +1533,43 @@ test("Job preferences compare evidence fairly across cities, pay and experience"
   );
 });
 
-test("Only the applicable recruiter rate is returned", () => {
-  for (const city of [
-    "Sri Lanka",
-    "Colombo",
-    "Jaffna, LK",
-    "Galle, Sri Lanka",
-    "Kandy",
-    "Nuwara Eliya",
-    "මහනුවර, ශ්‍රී ලංකාව",
-    "யாழ்ப்பாணம், இலங்கை",
+test("Recruiter plans are validated and never sold below their price", () => {
+  const plan = (monthlyUSD, jobs) => ({ monthlyUSD, jobs });
+  assert.deepEqual(
+    recruiterPlans("").map((p) => [p.name, p.monthlyUSD, p.jobs]),
+    [["Starter", 100, 3], ["Growth", 250, 10], ["Business", 500, null]],
+  );
+  const good = [plan(120, 5), plan(260, 20), plan(600, null)];
+  assert.equal(recruiterPlans(plansSetting(good))[1].monthlyUSD, 260);
+  for (const bad of [
+    null,
+    good.slice(1),
+    [plan(0, 5), good[1], good[2]],
+    [plan("120", 5), good[1], good[2]],
+    [plan(120.5, 5), good[1], good[2]],
+    [plan(300, 5), good[1], good[2]],
+    [plan(120, 0), good[1], good[2]],
+    [plan(120, null), good[1], good[2]],
+    [good[0], plan(260, 5), good[2]],
   ])
-    assert.deepEqual(recruiterRate(city), {
-      monthlyUSD: 100,
-      market: "Sri Lanka",
-    });
-  for (const city of [
-    "Paris",
-    "Colombo, Brazil",
-    "Hyderabad, India",
-    "Dubai, UAE",
-    "Toronto, Canada",
-    "Doha, Qatar",
-  ])
-    assert.deepEqual(recruiterRate(city), {
-      monthlyUSD: 250,
-      market: "International",
-    });
-  assert.equal(recruiterRate(""), null);
+    assert.throws(() => plansSetting(bad), { http: 400 });
+
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE users(id,until,tier,jobLimit,planUSD); CREATE TABLE trials(id PRIMARY KEY,until); INSERT INTO users(id,until) VALUES('a',0)");
+  const run = (q, ...v) => db.prepare(q).run(...v);
+  const one = (q, ...v) => db.prepare(q).get(...v);
+  const now = Date.now();
+  const buy = (tier, jobs, usd) => {
+    grantMonth({ one, run }, "a", { tier, jobs, usd }, now);
+    const u = one("SELECT * FROM users");
+    return [u.tier, u.jobLimit, Math.round((u.until - now) / 86400000)];
+  };
+  assert.deepEqual(buy("starter", 3, 100), ["starter", 3, 30]);
+  // 30 days at $100 are worth 6 days at $500.
+  assert.deepEqual(buy("business", null, 500), ["business", null, 36]);
+  // An old Starter link paid late adds 6 days, not a month of Business.
+  assert.deepEqual(buy("starter", 3, 100), ["business", null, 42]);
+  db.close();
 });
 
 test(

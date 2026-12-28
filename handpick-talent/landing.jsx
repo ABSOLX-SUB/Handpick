@@ -55,7 +55,7 @@ const tools = [
     link: "Explore job posts",
   },
 ];
-const questions = (days, demo) => [
+const questions = (days, demo, plans) => [
   [
     "Where is Handpick based?",
     "Handpick is an HR technology company based in the United Arab Emirates. We built Handpick Talent for employers and recruiters who want to find, contact and interview candidates in one place.",
@@ -98,7 +98,20 @@ const questions = (days, demo) => [
     "How much does Handpick Talent cost?",
     "New recruiters start with a free trial" +
       (days ? " of " + days + " days" : "") +
-      ". After that, a paid plan is optional. Create a hiring profile with your company location to see the monthly price for your region.",
+      ". After that, a paid plan is optional." +
+      plans
+        .map(
+          (p) =>
+            " " +
+            p.name +
+            " is $" +
+            p.monthlyUSD +
+            " a month with " +
+            (p.jobs === null ? "unlimited" : "up to " + p.jobs) +
+            " active job" +
+            (p.jobs === 1 ? "." : "s."),
+        )
+        .join(""),
   ],
   [
     "Do I need a card for the free trial?",
@@ -207,7 +220,7 @@ const moves = [
   "Build your company around great people",
 ];
 
-export default function Landing({ user, demo, trial, trialLength }) {
+export default function Landing({ user, demo, trial, trialLength, plans = [] }) {
   const [feature, select] = useState(0);
   const [index, setIndex] = useState(0);
   const [recipient, setRecipient] = useState(null);
@@ -495,7 +508,7 @@ export default function Landing({ user, demo, trial, trialLength }) {
             Hiring <em>FAQs</em>
           </h2>
           <div>
-            {questions(trialLength, demo).map(([question, answer]) => (
+            {questions(trialLength, demo, plans).map(([question, answer]) => (
               <details key={question} name="hiring">
                 <summary>
                   {question}

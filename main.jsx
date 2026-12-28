@@ -72,7 +72,7 @@ const complete = (u) => !!(u?.role || u?.recruiter);
 const jobDestination = (route) =>
   typeof route === "string" && /^(jobs|job)(\?|$)/.test(route) ? route : "";
 const hiring = (to) =>
-  ["post", "talent", "recruiter"].includes(to.split("?")[0]);
+  ["post", "talent", "plans", "recruiter"].includes(to.split("?")[0]);
 
 const link = (page) => {
   location.hash = page;
@@ -121,8 +121,8 @@ function App() {
   const companyPage =
     page === "talent" ||
     page === "post" ||
-    route === "recruiter?from=talent" ||
-    route === "recruiter?from=plan";
+    page === "plans" ||
+    route === "recruiter?from=talent";
   const close = () => show(null);
   function go(to) {
     close();
@@ -198,9 +198,9 @@ function App() {
       go("setup");
     } else go(to);
   }
-  function checkout(plan, draft) {
+  function checkout(plan, draft, tier) {
     say("");
-    show({ kind: "pay", plan, draft });
+    show({ kind: "pay", plan, draft, tier });
   }
   function beginTrial() {
     run(async () => {
@@ -218,8 +218,8 @@ function App() {
       await finish(
         await api("checkout", {
           plan: modal.plan,
-          monthlyUSD:
-            modal.plan === "pro" ? info.recruiterRate.monthlyUSD : undefined,
+          tier: modal.tier?.id,
+          monthlyUSD: modal.tier?.monthlyUSD,
           draft: modal.draft ? resumeSnapshot(modal.draft) : undefined,
           free: modal.plan === "pdf" && info.freeResumes,
         }),
@@ -344,9 +344,15 @@ function App() {
   };
   let body;
   if (
-    ["account", "profile", "post", "talent", "setup", "recruiter"].includes(
-      page,
-    ) &&
+    [
+      "account",
+      "profile",
+      "post",
+      "talent",
+      "plans",
+      "setup",
+      "recruiter",
+    ].includes(page) &&
     !u
   )
     body = (
@@ -377,7 +383,7 @@ function App() {
   else if (page === "setup" || (!complete(u) && page === "account"))
     body = <Setup c={c} />;
   else if (hiring(page) && !u.recruiter) body = <Recruiter c={c} />;
-  else if (["post", "talent"].includes(page) && !u.pro)
+  else if (page === "plans" || (["post", "talent"].includes(page) && !u.pro))
     body = <RecruiterPlan c={c} />;
   else if (page === "company" || page === "post" || page === "talent")
     body = <TalentRedirect page={page} query={query} />;
@@ -643,9 +649,9 @@ function App() {
                   </div>
                 ))}
                 <p className="fine">
-                  One trial per account. Paid plans cost{" "}
-                  {"$" + info.recruiterRate.monthlyUSD} a month for companies in
-                  your location. Subscribing later is your choice.
+                  One trial per account. Paid plans start at{" "}
+                  {"$" + info.plans[0].monthlyUSD} a month. Subscribing later is
+                  your choice.
                 </p>
                 <button
                   className="btn fullbtn"
@@ -656,28 +662,30 @@ function App() {
                 </button>
               </>
             )}
-          {modal.kind === "pay" && modal.plan === "pro" && !info.trialDays && (
+          {modal.kind === "pay" && modal.tier && (
             <>
-              <h2>Recruiter plan</h2>
+              <h2>{modal.tier.name} plan</h2>
               <h2>
-                {"$" + info.recruiterRate.monthlyUSD + " / month"}
+                {"$" + modal.tier.monthlyUSD + " / month"}
                 {info.paymentCurrency === "LKR" && info.paymentRateLKR
                   ? " · LKR " +
                     Math.round(
-                      info.recruiterRate.monthlyUSD * info.paymentRateLKR,
+                      modal.tier.monthlyUSD * info.paymentRateLKR,
                     ).toLocaleString("en-US")
                   : ""}
               </h2>
-              <span className="rate-place">
-                <MapPin size={15} />
-                {u.recruiter.location} ·{" "}
-                {info.paymentCurrency === "LKR" ? "LKR via OnePay" : "USD"}
-              </span>
               <p>
+                {jobAllowance(modal.tier.jobs)}.{" "}
                 {info.paymentProvider === "onepay"
                   ? "Post jobs, review applicants and contact candidates for 30 days via OnePay."
                   : "Post jobs, review applicants and contact candidates. Renews monthly until canceled."}
               </p>
+              {!!u.plan && (
+                <p>
+                  Your new plan starts today. The time left on your current plan
+                  is converted by price and added.
+                </p>
+              )}
               {info.demo && (
                 <p className="hint">
                   Demo checkout · No money will be charged.
@@ -1876,7 +1884,6 @@ function Recruiter({ c }) {
             }
             if (!r) return c.created("recruiter");
             await c.refresh();
-            if (c.route === "recruiter?from=plan") return c.go("talent");
             if (c.route === "recruiter?from=talent")
               return location.assign(site.talent + "#company");
             c.go("account");
@@ -1913,8 +1920,7 @@ function Recruiter({ c }) {
           placeholder="City, country"
         />
         <small className="full company-rate-note">
-          Include the country. Your company location determines the monthly Find
-          talent rate.
+          Include the country, so candidates know where you hire.
         </small>
         <button className="btn full" disabled={c.busy}>
           {r ? "Save changes" : "Save profile"}
@@ -1995,16 +2001,27 @@ function Profile({ c, query }) {
     </section>
   );
 }
+const jobAllowance = (jobs) =>
+  jobs === null
+    ? "Unlimited active jobs"
+    : "Up to " + jobs + " active job" + (jobs === 1 ? "" : "s");
 function RecruiterPlan({ c }) {
-  const rate = c.info.recruiterRate;
-  const { trialDays: trial, billing, privacy } = c.info;
+  const { trialDays, billing, privacy, plans, paymentProvider } = c.info;
+  const { pro, plan: current } = c.u;
+  const trial = pro ? 0 : trialDays;
   // Without a payment gateway, only the free trial can be started.
   const closed = !trial && !billing;
+  const owned = plans.findIndex((p) => p.id === current?.id);
+  const upgrades = owned >= 0 && paymentProvider !== "stripe";
   return (
     <section className="inner center">
-      <h2>Start hiring with Handpick</h2>
-      <p>Post an opening or search the directory for your next hire.</p>
-      {!!c.u.trialEnds && (
+      <h2>{pro ? "Recruiter plans" : "Start hiring with Handpick"}</h2>
+      <p>
+        Every plan includes posting jobs, searching the candidate directory,
+        inviting talent and reviewing applicants. Bigger plans keep more jobs
+        open at once.
+      </p>
+      {!!c.u.trialEnds && !c.u.pro && (
         <p className="trial-note" role="status">
           <b>Your free trial ended on {shortDate(c.u.trialEnds)}.</b> Nothing
           was charged. Your hiring profile, shortlist and invitations are saved.
@@ -2018,51 +2035,58 @@ function RecruiterPlan({ c }) {
           )}
         </p>
       )}
-      <div className="plans company-plan">
-        <article className="plan">
-          <h3>Recruiter</h3>
-          <h2>{rate ? "$" + rate.monthlyUSD : "Local rate"}</h2>
-          <p>
-            {rate
-              ? "Per month · " +
-                rate.market +
-                (trial ? " · First " + trial + " days free, no card" : "")
-              : "Complete your hiring profile"}
-          </p>
-          <hr />
-          {[
-            "Post jobs and share direct links",
-            "Find talent in the candidate directory",
-            "Invite talent and review applicants",
-          ].map((benefit) => (
-            <div className="row benefit" key={benefit}>
+      {trial > 0 && (
+        <button className="btn primary" onClick={() => c.checkout("pro")}>
+          Start free trial
+        </button>
+      )}
+      {pro && !current && (
+        <p className="trial-note" role="status">
+          Your current access has no job limit. You can choose a plan when it
+          ends.
+        </p>
+      )}
+      <div className="plans">
+        {plans.map((plan, i) => (
+          <article className="plan" key={plan.id}>
+            <h3>{plan.name}</h3>
+            <h2>{"$" + plan.monthlyUSD.toLocaleString("en-US")}</h2>
+            <p>per month</p>
+            <hr />
+            <div className="row benefit">
               <Check size={18} />
-              {benefit}
+              {jobAllowance(i === owned ? current.jobs : plan.jobs)}
             </div>
-          ))}
-          <button
-            className="btn fullbtn"
-            disabled={closed}
-            onClick={() => c.checkout("pro")}
-          >
-            {trial
-              ? "Start free trial"
-              : closed
-                ? "Paid plans open soon"
-                : "Subscribe"}
-          </button>
-        </article>
+            {i === owned ? (
+              <p>
+                <b>Your current plan</b>
+              </p>
+            ) : (
+              !trial &&
+              !closed &&
+              (!pro || (upgrades && i > owned)) && (
+                <button
+                  className="btn fullbtn"
+                  aria-label={"Choose the " + plan.name + " plan"}
+                  onClick={() => c.checkout("pro", undefined, plan)}
+                >
+                  Choose {plan.name}
+                </button>
+              )
+            )}
+          </article>
+        ))}
       </div>
       <p>
-        All prices in USD. A paid recruiter plan renews monthly until canceled.
+        {closed && <b>Paid plans open soon. </b>}
+        All prices in USD.{" "}
+        {paymentProvider === "onepay"
+          ? "Each payment covers 30 days."
+          : "A paid recruiter plan renews monthly until canceled."}
         {trial > 0 &&
           " New recruiters get " +
             trial +
             " days free with no card details. The trial ends by itself and never turns into a paid plan."}
-        <span className="rate-context">
-          <MapPin size={15} /> Rate based on {c.u.recruiter.location}{" "}
-          <a href="#recruiter?from=plan">Edit company location</a>
-        </span>
       </p>
     </section>
   );
@@ -2109,7 +2133,8 @@ function Account({ c, instant }) {
             ? "Free account"
             : u.trialEnds
               ? "Free trial until " + shortDate(u.trialEnds)
-              : "Recruiter plan active",
+              : (info.plans.find((p) => p.id === u.plan?.id)?.name ||
+                  "Recruiter") + " plan active",
           u.recruiter?.company,
           u.role ? (u.visible ? "Discoverable" : "Private profile") : "",
         ]
@@ -2142,6 +2167,11 @@ function Account({ c, instant }) {
         <a className="btn outline" href="#builder">
           Resume builder
         </a>
+        {u.pro && (
+          <a className="btn outline" href="#plans">
+            See plans
+          </a>
+        )}
         {!!u.customer && (
           <button
             className="btn outline"

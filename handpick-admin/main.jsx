@@ -8,7 +8,6 @@ import {
   Database,
   ExternalLink,
   Flag,
-  KeyRound,
   HardDriveDownload,
   LayoutDashboard,
   LogOut,
@@ -19,6 +18,7 @@ import {
   ScrollText,
   ShieldCheck,
   SlidersHorizontal,
+  Tag,
   Users,
   X,
 } from "lucide-react";
@@ -30,12 +30,12 @@ import {
   ModerationPanel,
   OperationsPanel,
   OrdersPanel,
+  PricingPanel,
   UsersPanel,
-  addPasskey,
   adminApi,
-  confirmPasskey,
   fmtBytes,
   fmtDate,
+  onSignInNeeded,
 } from "./admin-panels.jsx";
 
 const site = {
@@ -48,6 +48,7 @@ const NAV_ITEMS = [
   { id: "users", label: "Users & Access", icon: Users },
   { id: "jobs", label: "Jobs", icon: BriefcaseBusiness },
   { id: "orders", label: "Billing & Orders", icon: CreditCard },
+  { id: "pricing", label: "Pricing", icon: Tag },
   { id: "moderation", label: "Moderation", icon: Flag },
   { id: "operations", label: "Operations", icon: Database },
   { id: "controls", label: "Platform Controls", icon: SlidersHorizontal },
@@ -307,76 +308,148 @@ function OverviewPanel({ notify, onNavigate }) {
   );
 }
 
-function PasskeyGate({ registered, onDone, onSignOut }) {
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+// Google returns to the plain address, so remember which section was open.
+function resetWithGoogle() {
+  sessionStorage.setItem("section", location.hash || "#overview");
+  location.assign("/api/google?from=admin");
+}
+const section = sessionStorage.getItem("section");
+sessionStorage.removeItem("section");
+if (section) location.hash = section;
+
+function PasswordForm({ email, create, submit, children }) {
   const [error, setError] = useState("");
-  async function submit(e) {
+  const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState(false);
+  async function send(e) {
     e.preventDefault();
+    const { username, password } = e.target.elements;
     setBusy(true);
     setError("");
     try {
-      await (registered ? confirmPasskey() : addPasskey(code.trim()));
-      await onDone();
+      await adminApi(create ? "password" : "login", {
+        body: { email: username.value, password: password.value },
+      });
+      await submit();
     } catch (err) {
       setError(err.message);
       setBusy(false);
     }
   }
   return (
+    <form className="gate-actions" onSubmit={send}>
+      <div className="field">
+        <label htmlFor="admin-email">Email</label>
+        <input
+          id="admin-email"
+          className="input"
+          name="username"
+          type="email"
+          autoComplete="username"
+          defaultValue={email}
+          readOnly={!!email}
+          autoFocus={!email}
+          required
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="admin-password">
+          {create ? "New password" : "Password"}
+        </label>
+        <input
+          id="admin-password"
+          className="input"
+          name="password"
+          type={shown ? "text" : "password"}
+          autoComplete={create ? "new-password" : "current-password"}
+          minLength={create ? 15 : undefined}
+          maxLength={128}
+          autoFocus={!!email}
+          aria-describedby={create ? "admin-password-help" : undefined}
+          required
+        />
+        {create && (
+          <small id="admin-password-help">
+            At least 15 characters. Three or four random words work well.
+          </small>
+        )}
+      </div>
+      <label className="gate-check">
+        <input
+          type="checkbox"
+          checked={shown}
+          onChange={(e) => setShown(e.target.checked)}
+        />
+        Show password
+      </label>
+      {error && (
+        <div className="banner danger" role="alert">
+          <span>{error}</span>
+        </div>
+      )}
+      <button type="submit" className="btn dark full" disabled={busy}>
+        {busy ? "Checking…" : create ? "Save password" : "Sign in"}
+      </button>
+      {children}
+    </form>
+  );
+}
+
+function SignInDialog({ email }) {
+  const ref = useRef(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => onSignInNeeded(() => setOpen(true)), []);
+  useEffect(() => {
+    if (open) ref.current.showModal();
+    else ref.current.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      className="modal"
+      aria-label="Confirm it's you"
+      onClose={() => setOpen(false)}
+    >
+      <h2>Confirm it's you</h2>
+      <p>
+        It's been a while since you signed in. Enter your password, then try
+        again. Nothing was changed.
+      </p>
+      {open && (
+        <PasswordForm email={email} submit={() => setOpen(false)}>
+          <button
+            type="button"
+            className="btn full"
+            onClick={() => setOpen(false)}
+          >
+            Cancel
+          </button>
+        </PasswordForm>
+      )}
+    </dialog>
+  );
+}
+
+function Gate({ title, children }) {
+  return (
     <div className="gate-wrap">
-      <form className="gate-box" onSubmit={submit}>
+      <div className="gate-box">
         <div className="gate-brand">
           <span className="gate-mark">
             <ShieldCheck size={18} />
           </span>
           Handpick Admin
         </div>
-        <h1>{registered ? "Confirm it's you" : "Set up your passkey"}</h1>
-        <p>
-          {registered
-            ? "Use your fingerprint, face or device PIN to open the dashboard."
-            : "Enter the one-time setup code from the server. Your device will then ask for your fingerprint, face or PIN."}
-        </p>
-        {!registered && (
-          <input
-            className="input"
-            aria-label="Setup code"
-            placeholder="Setup code"
-            autoComplete="off"
-            spellCheck="false"
-            required
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            style={{ width: "100%", marginBottom: 14 }}
-          />
-        )}
-        {error && (
-          <div
-            className="banner danger"
-            role="alert"
-            style={{ marginBottom: 14 }}
-          >
-            <span>{error}</span>
-          </div>
-        )}
-        <div className="gate-actions">
-          <button className="btn dark full" disabled={busy}>
-            <KeyRound size={15} />{" "}
-            {registered ? "Continue with passkey" : "Create passkey"}
-          </button>
-          <button type="button" className="btn full" onClick={onSignOut}>
-            Sign out
-          </button>
-        </div>
-      </form>
+        <h1>{title}</h1>
+        {children}
+      </div>
     </div>
   );
 }
 
 function AdminApp() {
   const [me, setMe] = useState(null);
-  const [passkey, setPasskey] = useState(null);
+  const [gate, setGate] = useState({});
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState(routeFromHash);
   const [compact, setCompact] = useState(false);
@@ -401,10 +474,10 @@ function AdminApp() {
     try {
       const res = await fetch("/api/me", { credentials: "same-origin" });
       const data = await res.json();
-      const status = data.admin ? await adminApi("passkey") : null;
-      setPasskey(status);
+      const next = data.admin ? await adminApi("session") : {};
+      setGate(next);
       setMe(data);
-      if (status?.verified) {
+      if (next.verified) {
         adminApi("overview")
           .then((ov) => setFlagCount(ov?.kpis?.flaggedReviews || 0))
           .catch(() => {});
@@ -436,7 +509,6 @@ function AdminApp() {
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
-    if (!me.demo) return location.assign(site.talent);
     await refreshSession();
   }
 
@@ -452,111 +524,63 @@ function AdminApp() {
 
   if (loading && !me) {
     return (
-      <div className="gate-wrap">
-        <div className="gate-box">
-          <div className="gate-brand">
-            <span className="gate-mark">
-              <ShieldCheck size={18} />
-            </span>
-            Handpick Admin
-          </div>
-          <div className="skeleton" style={{ height: 22, marginBottom: 12 }} />
-          <div className="skeleton" style={{ height: 14, width: "75%" }} />
-        </div>
-      </div>
+      <Gate title="Opening the dashboard">
+        <div className="skeleton" style={{ height: 14, width: "75%" }} />
+      </Gate>
     );
   }
 
-  if (!me?.user) {
+  if (!gate.verified) {
+    // Coming back from Google as an admin leads to choosing a password.
+    if (gate.canReset && (section || !gate.hasPassword))
+      return (
+        <Gate title={gate.hasPassword ? "Reset your password" : "Create your password"}>
+          <p>You'll sign in to the dashboard with this email and password.</p>
+          <PasswordForm create email={me.user.email} submit={refreshSession} />
+        </Gate>
+      );
+    const problem =
+      authError === "suspended"
+        ? "This account is suspended."
+        : authError === "canceled"
+          ? "Google sign-in was canceled."
+          : authError
+            ? "Google sign-in failed. Try again."
+            : section && me?.user && !me.admin
+              ? "That Google account is not an administrator."
+              : "";
     return (
-      <div className="gate-wrap">
-        <div className="gate-box">
-          <div className="gate-brand">
-            <span className="gate-mark">
-              <ShieldCheck size={18} />
-            </span>
-            Handpick Admin
+      <Gate title="Administrator sign-in">
+        <p>For Handpick administrators only.</p>
+        {problem && (
+          <div className="banner danger" role="alert">
+            <span>{problem}</span>
           </div>
-          <h1>Platform administrator sign-in</h1>
-          <p>
-            Sign in with an authorized Google account listed in{" "}
-            <code>ADMIN_EMAILS</code> to manage Handpick and Handpick Talent.
-          </p>
-          {authError && (
-            <div className="banner danger" style={{ marginBottom: 14 }}>
-              <span>
-                {authError === "suspended"
-                  ? "This account is suspended."
-                  : authError === "canceled"
-                    ? "Google sign-in was canceled."
-                    : "Sign-in failed. Try again with an authorized Google account."}
-              </span>
-            </div>
-          )}
-          <div className="gate-actions">
+        )}
+        {me?.demo ? (
+          <button
+            type="button"
+            className="btn primary full"
+            onClick={demoAdminSignIn}
+          >
+            Local demo admin sign-in
+          </button>
+        ) : (
+          <PasswordForm submit={refreshSession}>
             {me?.google && (
               <button
                 type="button"
-                className="btn dark full"
-                onClick={() => location.assign("/api/google?from=admin")}
+                className="btn full"
+                onClick={resetWithGoogle}
               >
-                Continue with Google
+                Set or reset password with Google
               </button>
             )}
-            {me?.demo && (
-              <button
-                type="button"
-                className="btn primary full"
-                onClick={demoAdminSignIn}
-              >
-                Local demo admin sign-in
-              </button>
-            )}
-            <a className="btn full" href={site.jobs}>
-              Return to Handpick
-            </a>
-          </div>
-        </div>
-      </div>
+          </PasswordForm>
+        )}
+      </Gate>
     );
   }
-
-  if (!me.admin) {
-    return (
-      <div className="gate-wrap">
-        <div className="gate-box">
-          <div className="gate-brand">
-            <span className="gate-mark">
-              <ShieldCheck size={18} />
-            </span>
-            Handpick Admin
-          </div>
-          <h1>Administrator access required</h1>
-          <p>
-            Signed in as <strong>{me.user.email}</strong>, which is not listed in{" "}
-            <code>ADMIN_EMAILS</code> on this server.
-          </p>
-          <div className="gate-actions">
-            <button type="button" className="btn dark full" onClick={signOut}>
-              <LogOut size={15} /> Sign out &amp; switch account
-            </button>
-            <a className="btn full" href={site.talent}>
-              Go to Handpick Talent
-            </a>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!passkey?.verified)
-    return (
-      <PasskeyGate
-        registered={!!passkey?.registered}
-        onDone={refreshSession}
-        onSignOut={signOut}
-      />
-    );
 
   const currentNav = NAV_ITEMS.find((n) => n.id === tab) || NAV_ITEMS[0];
 
@@ -601,22 +625,6 @@ function AdminApp() {
             <ExternalLink size={16} />
             {!iconsOnly && <span>Handpick Talent</span>}
           </a>
-          {!me.demo && (
-            <button
-              type="button"
-              className="adm-nav-btn"
-              title="Add a passkey on another device"
-              onClick={() =>
-                addPasskey().then(
-                  () => notify("Backup passkey added"),
-                  (e) => notify(e.message, true),
-                )
-              }
-            >
-              <KeyRound size={16} />
-              {!iconsOnly && <span>Add backup passkey</span>}
-            </button>
-          )}
           <button
             type="button"
             className="adm-nav-btn"
@@ -688,12 +696,15 @@ function AdminApp() {
           )}
           {tab === "jobs" && <JobsPanel notify={notify} />}
           {tab === "orders" && <OrdersPanel notify={notify} />}
+          {tab === "pricing" && <PricingPanel notify={notify} />}
           {tab === "moderation" && <ModerationPanel notify={notify} />}
           {tab === "operations" && <OperationsPanel notify={notify} />}
           {tab === "controls" && <ControlsPanel notify={notify} />}
           {tab === "audit" && <AuditPanel notify={notify} />}
         </main>
       </div>
+
+      <SignInDialog email={me.user.email} />
 
       {toast && (
         <div

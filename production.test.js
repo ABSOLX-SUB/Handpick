@@ -104,7 +104,7 @@ test("Payments, consent and public data hold up in production mode", async (t) =
     title: "HR",
     location: "Colombo",
   });
-  const plan = { plan: "pro", monthlyUSD: 100 };
+  const plan = { plan: "pro", tier: "starter", monthlyUSD: 100 };
   const end = Math.floor(Date.now() / 1000) + 864000;
 
   // A second tab replaces the first checkout. Both can never be paid.
@@ -131,6 +131,8 @@ test("Payments, consent and public data hold up in production mode", async (t) =
     skills: "Kubernetes",
     type: "Full-time",
   });
+  // The webhook stored the plan that was paid for.
+  assert.deepEqual((await boss("me")).user.plan, { id: "starter", jobs: 3 });
   const visitor = await signIn("visitor");
   assert.equal((await visitor("job/" + job.id)).owner, 1);
   assert.ok((await visitor("jobs")).jobs.every((j) => j.owner === 1));
@@ -267,7 +269,7 @@ test("The free trial works with no payment gateway and is used once", async (t) 
   assert.equal(ended.user.recruiter.company, "Lab");
   assert.equal((await boss("talent")).status, 403);
   assert.match((await boss("trial", {})).error, /already used/);
-  const buy = await boss("checkout", { plan: "pro", monthlyUSD: 100 });
+  const buy = await boss("checkout", { plan: "pro", tier: "starter", monthlyUSD: 100 });
   assert.match(buy.error, /not configured/);
 
   // Deleting the account does not reset the trial, and others are unaffected.
@@ -343,7 +345,7 @@ test("Resumes are free only until a payment gateway is connected", async (t) => 
 });
 test("A paid plan follows a trial and never earns a new one", async (t) => {
   const { event, signIn, wait } = await start(t, { TRIAL_DAYS: "7" });
-  const plan = { plan: "pro", monthlyUSD: 100 };
+  const plan = { plan: "pro", tier: "starter", monthlyUSD: 100 };
   const boss = await signIn("boss");
   await boss("recruiter", company);
   const { until } = await boss("trial", {});
@@ -560,11 +562,10 @@ test("The live site runs the real hiring flow with nothing simulated", async (t)
   await boss.goto("about:blank");
   await boss.goto(base + "/talent/#company");
   await boss.getByText(/Your free trial ended on/).waitFor();
-  assert.ok(
-    await boss
-      .getByRole("button", { name: "Paid plans open soon" })
-      .isDisabled(),
-  );
+  await boss.getByText("Paid plans open soon.").waitFor();
+  assert.equal(await boss.getByRole("button", { name: /^Choose/ }).count(), 0);
+  if (process.env.SHOTS)
+    await boss.screenshot({ path: process.env.SHOTS + "/plans-closed.png" });
   assert.deepEqual(errors, []);
 });
 
@@ -572,7 +573,7 @@ test("Each site has its own address with one sign-in", async (t) => {
   // Chrome sends every *.localhost name to this computer.
   const jobs = "http://handpick.localhost:4207",
     talent = "http://talent.handpick.localhost:4207";
-  await start(t, {
+  const { wait } = await start(t, {
     BASE_URL: jobs,
     TALENT_URL: talent,
     TRUST_PROXY: "",
@@ -611,7 +612,7 @@ test("Each site has its own address with one sign-in", async (t) => {
     assert.equal(page.url(), jobs + "/#job?ref=" + "0".repeat(24));
   }
 
-  // Strangers get the same answer for the admin page as for any wrong address.
+  // The admin page exists on one address. Its data exists for admins only.
   const visitor = await context.newPage();
   const visit = async (address) => {
     const r = await visitor.goto(address);
@@ -619,9 +620,11 @@ test("Each site has its own address with one sign-in", async (t) => {
   };
   const missing = await visit(talent + "/nothing-here");
   assert.equal(missing[0], 404);
+  for (const path of ["/admin", "/admin/", "/admin/index.html"]) {
+    assert.deepEqual(await visit(jobs + path), missing);
+    assert.equal((await visit(talent + path))[0], 200);
+  }
   for (const site of [jobs, talent]) {
-    for (const path of ["/admin", "/admin/", "/admin/index.html"])
-      assert.deepEqual(await visit(site + path), missing);
     assert.deepEqual(
       await visit(site + "/api/admin/overview"),
       await visit(site + "/api/nothing-here"),
@@ -651,15 +654,99 @@ test("Each site has its own address with one sign-in", async (t) => {
     .evaluateAll((all) => all.map((a) => a.href));
   assert.ok(links.length >= 3 && links.every((a) => a.startsWith(jobs + "/#")));
 
-  // The admin finds the dashboard on one address, still locked by a passkey.
-  assert.deepEqual(await visit(jobs + "/admin/"), missing);
-  assert.equal((await visit(talent + "/api/admin/users"))[0], 403);
+  // First visit: Google proves the admin, who then chooses a password.
+  const secret = "river candle orbit fern";
+  const shot = (name) =>
+    process.env.SHOTS &&
+    page.screenshot({ path: process.env.SHOTS + "/" + name + ".png" });
+  const heading = (name) => page.getByRole("heading", { name }).waitFor();
+  const tryLogin = (email, password) =>
+    page.evaluate(
+      ([email, password]) =>
+        fetch("/api/admin/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        }).then(async (r) => [r.status, (await r.json()).error]),
+      [email, password],
+    );
   await page.goto(jobs + "/#account");
   await page.getByRole("link", { name: "Admin console" }).click();
   await page.waitForURL(talent + "/admin/");
-  await page.getByLabel("Setup code").fill("wrong");
-  await click("Create passkey");
-  await page.getByRole("alert").waitFor();
+  await heading("Create your password");
+  assert.equal((await visit(talent + "/api/admin/users"))[0], 403);
+  await page.getByLabel("New password").fill("password password");
+  await click("Save password");
+  await page.getByRole("alert").getByText("too easy to guess").waitFor();
+  await shot("admin-create");
+  await page.getByLabel("New password").fill(secret);
+  await click("Save password");
+  await heading("Overview");
+  const door = (await context.cookies(talent)).find((c) => c.name === "hpa");
+  assert.ok(door.httpOnly && door.sameSite === "Strict");
+  assert.equal(door.domain, "talent.handpick.localhost");
+
+  // Signed out, only the right email and password open it again.
+  await click("Sign out");
+  await heading("Administrator sign-in");
+  const wrong = [401, "Wrong email or password."];
+  assert.deepEqual(await tryLogin("boss@example.com", "wrong"), wrong);
+  assert.deepEqual(await tryLogin("nobody@example.com", secret), wrong);
+  assert.equal((await tryLogin("boss@example.com", { a: 1 }))[0], 400);
+  await page.getByLabel("Email").fill("Boss@example.com");
+  await page.getByLabel("Password", { exact: true }).fill("not the password");
+  await click("Sign in");
+  await page.getByRole("alert").getByText(wrong[1]).waitFor();
+  await shot("admin-login");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot("admin-login-phone");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByLabel("Password", { exact: true }).fill(secret);
+  await click("Sign in");
+  await heading("Overview");
+
+  // A copied 30-day site cookie opens nothing without the password.
+  await context.clearCookies({ name: "hpa" });
+  assert.equal((await visit(talent + "/api/admin/users"))[0], 403);
+  await page.goto(talent + "/admin/#users");
+  await page.reload();
+  await page.getByLabel("Email").fill("boss@example.com");
+  await page.getByLabel("Password", { exact: true }).fill(secret);
+  await click("Sign in");
+  await heading("Users & Access");
+
+  // After an hour of work, a risky action asks again and changes nothing.
+  for (let i = 0; i < 2; i++) {
+    await wait(31 * 60000);
+    assert.equal((await visit(talent + "/api/admin/users"))[0], 200);
+  }
+  await click("Export CSV");
+  await page.getByText("Nothing was changed.").waitFor();
+  await shot("admin-confirm");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Password", { exact: true }).fill(secret);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const saved = page.waitForEvent("download");
+  await click("Export CSV");
+  assert.match((await saved).suggestedFilename(), /^handpick-users/);
+
+  // Guessing is stopped, for real and unknown emails alike.
+  for (const email of ["boss@example.com", "nobody@example.com"]) {
+    let last;
+    for (let i = 0; i < 11; i++) last = await tryLogin(email, "guess " + i);
+    assert.equal(last[0], 429);
+  }
+
+  // A forgotten password is replaced with Google, and the old one stops working.
+  await click("Sign out");
+  await click("Set or reset password with Google");
+  await heading("Reset your password");
+  await page.getByLabel("New password").fill("marble window sunset lake");
+  await click("Save password");
+  await heading("Users & Access");
+  await wait(16 * 60000);
+  assert.deepEqual(await tryLogin("boss@example.com", secret), wrong);
 
   // AI reading is an explicit choice in the profile, off until ticked.
   await page.goto(jobs + "/#profile");

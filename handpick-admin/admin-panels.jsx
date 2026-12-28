@@ -25,51 +25,10 @@ import {
   X,
 } from "lucide-react";
 
-const supported = () =>
-  !!window.PublicKeyCredential?.parseRequestOptionsFromJSON &&
-  !!window.PublicKeyCredential?.parseCreationOptionsFromJSON;
-const needsBrowser =
-  "This browser doesn't support passkeys. Use an up-to-date Chrome, Edge, Safari or Firefox.";
-const cancelled = "The passkey check was cancelled or timed out.";
-
-let checking = null;
-// Several requests can need the check at once. Ask only once.
-export function confirmPasskey() {
-  checking ||= (async () => {
-    if (!supported()) throw new Error(needsBrowser);
-    const options = await adminApi("passkey/options", { body: {} });
-    const answer = await navigator.credentials
-      .get({
-        publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
-      })
-      .catch(() => null);
-    if (!answer) throw new Error(cancelled);
-    await adminApi("passkey/verify", { body: { response: answer.toJSON() } });
-  })().finally(() => {
-    checking = null;
-  });
-  return checking;
-}
-
-export async function addPasskey(code) {
-  if (!supported()) throw new Error(needsBrowser);
-  const options = await adminApi("passkey/register-options", {
-    body: { code },
-  });
-  const made = await navigator.credentials
-    .create({
-      publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
-    })
-    .catch((e) => {
-      if (e.name === "InvalidStateError")
-        throw new Error("This device already has a passkey for Handpick Admin.");
-      return null;
-    });
-  if (!made) throw new Error(cancelled);
-  await adminApi("passkey/register", {
-    body: { code, response: made.toJSON() },
-  });
-}
+let ask = null;
+export const onSignInNeeded = (open) => {
+  ask = open;
+};
 
 function DownloadButton({ path, notify, children }) {
   return (
@@ -78,7 +37,7 @@ function DownloadButton({ path, notify, children }) {
       className="btn sm"
       onClick={async () => {
         try {
-          await adminApi("passkey/fresh", { body: {} });
+          await adminApi("session/fresh", { body: {} });
           location.assign("/api/admin/" + path);
         } catch (e) {
           notify(e.message, true);
@@ -106,10 +65,7 @@ export async function adminApi(path, opts = {}) {
   } catch {
     data = { error: text || "Request failed" };
   }
-  if (data.code === "passkey" && !opts.retried) {
-    await confirmPasskey();
-    return adminApi(path, { ...opts, retried: true });
-  }
+  if (data.code === "signin") ask?.(true);
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
@@ -2266,6 +2222,120 @@ export function OperationsPanel({ notify }) {
 // ============================================================================
 // 6. PLATFORM CONTROLS & INTEGRATION HEALTH PANEL
 // ============================================================================
+export function PricingPanel({ notify }) {
+  const [plans, setPlans] = useState(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const show = (settings) =>
+    setPlans(
+      settings.plans.map((plan) => ({
+        ...plan,
+        monthlyUSD: String(plan.monthlyUSD),
+        jobs: plan.jobs === null ? "" : String(plan.jobs),
+      })),
+    );
+
+  useEffect(() => {
+    adminApi("settings")
+      .then((res) => show(res.settings))
+      .catch((e) => notify(e.message, true));
+  }, []);
+
+  const change = (id, field) => (e) =>
+    setPlans(
+      plans.map((plan) =>
+        plan.id === id ? { ...plan, [field]: e.target.value } : plan,
+      ),
+    );
+
+  async function save(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const res = await adminApi("settings", {
+        method: "PUT",
+        body: {
+          recruiter_plans: plans.map(({ monthlyUSD, jobs }) => ({
+            monthlyUSD: Number(monthlyUSD),
+            jobs: jobs.trim() ? Number(jobs) : null,
+          })),
+        },
+      });
+      show(res.settings);
+      notify("Prices updated. New customers pay these from now on.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!plans)
+    return (
+      <div className="panel">
+        <TableSkeleton cols={3} rows={3} />
+      </div>
+    );
+
+  return (
+    <form className="panel pricing" onSubmit={save}>
+      <div className="panel-head">
+        <h2>Recruiter plans</h2>
+        <button type="submit" className="btn primary sm" disabled={saving}>
+          <Save size={14} /> {saving ? "Saving…" : "Save prices"}
+        </button>
+      </div>
+      <div className="panel-body">
+        {plans.map((plan) => (
+          <fieldset className="plan-row" key={plan.id}>
+            <legend>{plan.name}</legend>
+            <div className="field">
+              <label htmlFor={plan.id + "-price"}>Price per month (USD)</label>
+              <input
+                id={plan.id + "-price"}
+                className="input"
+                type="number"
+                inputMode="numeric"
+                min="1"
+                max="10000"
+                step="1"
+                required
+                value={plan.monthlyUSD}
+                onChange={change(plan.id, "monthlyUSD")}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={plan.id + "-jobs"}>Active jobs allowed</label>
+              <input
+                id={plan.id + "-jobs"}
+                className="input"
+                type="number"
+                inputMode="numeric"
+                min="1"
+                max="1000"
+                step="1"
+                placeholder="Unlimited"
+                value={plan.jobs}
+                onChange={change(plan.id, "jobs")}
+              />
+            </div>
+          </fieldset>
+        ))}
+        {error && (
+          <div className="banner danger" role="alert">
+            <span>{error}</span>
+          </div>
+        )}
+        <p className="cell-sub">
+          Leave active jobs empty for unlimited. Changes apply to new purchases.
+          Current customers keep the plan they paid for until it ends.
+        </p>
+      </div>
+    </form>
+  );
+}
+
 export function ControlsPanel({ notify }) {
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);

@@ -202,10 +202,9 @@ export default function Workspace({
                 {daysLeft > 1 ? daysLeft + " days left" : "last day"}.
               </b>{" "}
               It ends on {shortDate(trialEnds)} and nothing is charged.{" "}
-              {c.info.recruiterRate &&
-                "After that, a plan is $" +
-                  c.info.recruiterRate.monthlyUSD +
-                  " a month if you choose to subscribe."}
+              {"After that, plans start at $" +
+                c.info.plans[0].monthlyUSD +
+                " a month if you choose to subscribe."}
             </p>
           )}
           <div className="work-title">

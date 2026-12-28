@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { safeEqual } from "./google-auth.js";
-import { installPasskey } from "./admin-passkey.js";
+import { installAdminSession } from "./admin-session.js";
 import { address } from "./mail.js";
 import { countryOf } from "./regions.js";
 import { linkedInDraft } from "./linkedin-text.js";
 import { trialLength } from "./config.js";
+import { grantMonth, plansSetting, recruiterPlans } from "./recruiter-plans.js";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 
@@ -19,6 +20,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   ai_cv_review_override: "inherit",
   ai_writing_enabled: "true",
   free_trial_days: "",
+  recruiter_plans: "",
 });
 
 const SETTING_VALIDATORS = {
@@ -38,6 +40,7 @@ const SETTING_VALIDATORS = {
     ["true", "false"].includes(String(v)) ? String(v) : null,
   free_trial_days: (v) =>
     ["", "0", "7", "14"].includes(String(v)) ? String(v) : null,
+  recruiter_plans: plansSetting,
 };
 
 export function parseAdminEmails(env = process.env) {
@@ -119,6 +122,7 @@ export function getPlatformSettings(db, env = process.env) {
     reviewsEnabled: map.reviews_enabled !== "false",
     aiWritingEnabled: map.ai_writing_enabled !== "false",
     effectiveTrialDays,
+    plans: recruiterPlans(map.recruiter_plans),
   };
 }
 
@@ -200,21 +204,25 @@ export function installAdmin({
   expireJobs,
   createBackup,
   aiReviewActive,
+  login,
 }) {
   initAdminSchema(db);
 
-  const origin = talent || base;
-  // The dashboard only exists for a signed-in admin, on one address.
-  const visible = (req) =>
-    isAdminUser(req.user, env, demo) &&
-    (!talent || req.hostname === new URL(talent).hostname);
+  // The dashboard only exists on one address.
+  const here = (req) =>
+    !talent || req.hostname === new URL(talent).hostname;
   const readLimit = rateLimit({ windowMs: 60000, limit: 120 });
   const writeLimit = rateLimit({ windowMs: 60000, limit: 40 });
   const heavyLimit = rateLimit({ windowMs: 60000, limit: 5 });
 
   // Same answer as an address that doesn't exist, so nobody learns more.
   app.use("/api/admin", (req, res, next) => {
-    check(visible(req), "Page not found.", 404);
+    check(
+      here(req) &&
+        (req.path === "/login" || isAdminUser(req.user, env, demo)),
+      "Page not found.",
+      404,
+    );
     next();
   });
   const requireAdmin = (req, res, next) => {
@@ -238,16 +246,17 @@ export function installAdmin({
     );
   }
 
-  const { requireSession, requireFresh } = installPasskey({
+  const { requireSession, requireFresh, start } = installAdminSession({
     app,
     db,
     one,
-    all,
     run,
     check,
     rateLimit,
     demo,
-    origin,
+    origin: talent || base,
+    isAdmin: (user) => isAdminUser(user, env, demo),
+    login,
     audit,
   });
 
@@ -945,10 +954,11 @@ export function installAdmin({
       check(updated.changes === 1, "Order state changed concurrently.", 409);
       if (status === "paid") {
         if (order.plan === "pro") {
-          const current = Number(one("SELECT until FROM users WHERE id=?", order.uid)?.until || 0);
-          const nextUntil = Math.max(now, current) + 30 * 86400000;
-          run("UPDATE users SET until=? WHERE id=?", nextUntil, order.uid);
-          run("INSERT OR IGNORE INTO trials VALUES(?,0)", order.uid);
+          grantMonth({ one, run }, order.uid, {
+            tier: order.tier,
+            jobs: order.jobs,
+            usd: order.amount_usd,
+          });
         } else if (order.plan === "pdf" && order.download_id) {
           run("UPDATE downloads SET paid=1 WHERE id=? AND uid=?", order.download_id, order.uid);
         }
@@ -1306,5 +1316,10 @@ export function installAdmin({
       .send(toCSV(headers, rows));
   });
 
-  return { visible };
+  return {
+    here,
+    signedIn: (req, res, user, siteToken, method) =>
+      isAdminUser(user, env, demo) &&
+      start(req, res, user, siteToken, method),
+  };
 }

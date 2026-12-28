@@ -1099,9 +1099,7 @@
 .share-actions a,
 .opening-status,
 .browse-openings,
-.new-opening,
-.rate-context,
-.rate-place {
+.new-opening {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1180,8 +1178,7 @@
 }
 .share-head a,
 .share-actions a,
-.share-actions button,
-.rate-context a {
+.share-actions button {
   color: var(--accent);
   font-size: 13px;
   font-weight: 550;
@@ -1294,21 +1291,6 @@
 }
 .public-opening .btn {
   margin-top: 8px;
-}
-.rate-context,
-.rate-place {
-  flex-wrap: wrap;
-  font-size: 14px;
-  color: #57575b;
-  margin-top: 8px;
-}
-.rate-context {
-  justify-content: center;
-}
-.rate-context a {
-  margin-left: 4px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .company-rate-note {
   color: var(--muted);

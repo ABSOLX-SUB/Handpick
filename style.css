@@ -716,10 +716,6 @@ input[readonly] {
 .plans {
   margin: 45px 0 24px;
 }
-.plans.company-plan {
-  grid-template-columns:minmax(0,430px);
-  justify-content:center;
-}
 .plan {
   padding: 34px 26px;
 }

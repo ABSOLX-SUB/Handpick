@@ -14,20 +14,21 @@ import {
   parseAdminEmails,
   getPlatformSettings,
 } from "./admin.js";
-import { issueSetupCode, limits } from "./admin-passkey.js";
+import { limits, passwordProblem } from "./admin-session.js";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
-// What an admin holds after signing in and passing the passkey check.
+// What an admin holds after signing in.
 const cookie = "hp=main; __Host-hpa=door";
-function openDoor(run, uid, now = Date.now()) {
+function openDoor(run, uid, now = Date.now(), method = "password") {
   run("INSERT INTO sessions VALUES(?,?,?)", hash("main"), uid, now + 86400000);
   run(
-    "INSERT INTO admin_sessions VALUES(?,?,?,?,?)",
+    "INSERT INTO admin_logins VALUES(?,?,?,?,?,?)",
     hash("door"),
     hash("main"),
     uid,
     now,
     now,
+    method,
   );
 }
 
@@ -36,7 +37,7 @@ function createAdminHarness(t, base = "https://youhandpick.com") {
   t.after(() => db.close());
   db.exec(`
     PRAGMA foreign_keys=ON;
-    CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT,name TEXT,role TEXT,location TEXT,skills TEXT,visible INTEGER DEFAULT 0,sub TEXT,customer TEXT,until INTEGER DEFAULT 0,linkedin TEXT,experience TEXT,years INTEGER,expected INTEGER,currency TEXT,trialed INTEGER,checkout TEXT,aiConsent INTEGER);
+    CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT,name TEXT,role TEXT,location TEXT,skills TEXT,visible INTEGER DEFAULT 0,sub TEXT,customer TEXT,until INTEGER DEFAULT 0,linkedin TEXT,experience TEXT,years INTEGER,expected INTEGER,currency TEXT,trialed INTEGER,checkout TEXT,aiConsent INTEGER,tier TEXT,jobLimit INTEGER,planUSD INTEGER);
     CREATE TABLE recruiters(id TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE,name TEXT NOT NULL,company TEXT NOT NULL,title TEXT NOT NULL,location TEXT NOT NULL);
     CREATE TABLE files(id TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE,pdf BLOB);
     CREATE TABLE sessions(hash TEXT PRIMARY KEY,uid TEXT REFERENCES users ON DELETE CASCADE,expires INTEGER);
@@ -48,7 +49,7 @@ function createAdminHarness(t, base = "https://youhandpick.com") {
     CREATE TABLE invites(sender TEXT REFERENCES users ON DELETE CASCADE,target TEXT REFERENCES users ON DELETE CASCADE,message TEXT,created INTEGER,PRIMARY KEY(sender,target));
     CREATE TABLE downloads(id TEXT PRIMARY KEY,uid TEXT REFERENCES users ON DELETE CASCADE,draft TEXT,paid INTEGER DEFAULT 0,created INTEGER);
     CREATE TABLE trials(id TEXT PRIMARY KEY, until INTEGER NOT NULL);
-    CREATE TABLE payment_orders(id TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users ON DELETE CASCADE,provider TEXT NOT NULL,plan TEXT NOT NULL CHECK(plan IN ('pro','pdf')),download_id TEXT,amount_usd INTEGER NOT NULL,amount TEXT NOT NULL,currency TEXT NOT NULL,gateway_tx_id TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','failed','expired')),created INTEGER NOT NULL,settled INTEGER);
+    CREATE TABLE payment_orders(id TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users ON DELETE CASCADE,provider TEXT NOT NULL,plan TEXT NOT NULL CHECK(plan IN ('pro','pdf')),download_id TEXT,amount_usd INTEGER NOT NULL,amount TEXT NOT NULL,currency TEXT NOT NULL,gateway_tx_id TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','failed','expired')),created INTEGER NOT NULL,settled INTEGER,tier TEXT,jobs INTEGER);
     CREATE TABLE reviews(id INTEGER PRIMARY KEY,company TEXT COLLATE NOCASE,uid TEXT REFERENCES users ON DELETE CASCADE,rating INTEGER,title TEXT,employment TEXT,role TEXT,pros TEXT,cons TEXT,advice TEXT,recommend INTEGER,updated INTEGER);
     CREATE TABLE review_flags(review INTEGER REFERENCES reviews ON DELETE CASCADE,uid TEXT REFERENCES users ON DELETE CASCADE,reason TEXT,PRIMARY KEY(review,uid));
     CREATE TABLE voice_interviews(id TEXT PRIMARY KEY,owner TEXT REFERENCES users(id) ON DELETE CASCADE,preview TEXT,company TEXT NOT NULL,name TEXT NOT NULL,description TEXT NOT NULL,interviewer TEXT NOT NULL,questions TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,expires INTEGER NOT NULL);
@@ -216,7 +217,7 @@ test("Admin RBAC is fail-closed in production and blocks non-admins & self-destr
         headers: { "x-test-uid": "adm", cookie: half },
       });
       assert.equal(r.status, 403);
-      assert.equal((await r.json()).code, "passkey");
+      assert.equal((await r.json()).code, "signin");
     }
   // Admin succeeds
   const ov = await fetch(url + "/api/admin/overview", {
@@ -454,7 +455,7 @@ test("Admin Dashboard UI renders cleanly in browser and enforces maintenance mod
   });
 
   await page.goto(base + "/admin/", { waitUntil: "networkidle" });
-  await page.getByRole("heading", { name: /Platform administrator sign-in/i }).waitFor();
+  await page.getByRole("heading", { name: "Administrator sign-in" }).waitFor();
   await page.getByRole("button", { name: /Local demo admin sign-in/i }).click();
   await page.getByRole("heading", { name: "Overview" }).waitFor({ timeout: 10000 });
   await page.getByText("Total Accounts").waitFor();
@@ -464,6 +465,7 @@ test("Admin Dashboard UI renders cleanly in browser and enforces maintenance mod
     "Users & Access",
     "Jobs",
     "Billing & Orders",
+    "Pricing",
     "Moderation",
     "Operations",
     "Platform Controls",
@@ -481,6 +483,78 @@ test("Admin Dashboard UI renders cleanly in browser and enforces maintenance mod
 
   const meAfter = await (await fetch(base + "/api/me")).json();
   assert.equal(meAfter.announcement, "Live Launch Maintenance Notice");
+
+  // Prices set here are the ones recruiters see, pay and are held to.
+  const shot = (p, name) =>
+    process.env.SHOTS &&
+    p.screenshot({ path: process.env.SHOTS + "/" + name + ".png", fullPage: true });
+  await page.getByRole("button", { name: "Pricing", exact: true }).first().click();
+  const starter = page.getByRole("group", { name: "Starter" });
+  await starter.getByLabel("Price per month (USD)").fill("300");
+  await page.getByRole("button", { name: "Save prices" }).click();
+  await page.getByRole("alert").getByText("Each bigger plan must cost more").waitFor();
+  await shot(page, "pricing-error");
+  // The browser logs the refused save as an error.
+  assert.match(errors.pop(), /400/);
+  await starter.getByLabel("Price per month (USD)").fill("120");
+  await starter.getByLabel("Active jobs allowed").fill("1");
+  await page.getByRole("button", { name: "Save prices" }).click();
+  await page.getByText("Prices updated.").waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await shot(page, "pricing-admin");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, "pricing-admin-phone");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() =>
+    fetch("/api/admin/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ free_trial_days: "0", announcement_banner: "" }),
+    }),
+  );
+
+  const buyer = await (await browser.newContext()).newPage();
+  buyer.on("pageerror", (e) => errors.push(e.message));
+  const send = async (path, data) =>
+    (await buyer.request.post(base + "/api/" + path, { data })).status();
+  const me = async () => (await buyer.request.get(base + "/api/me")).json();
+  await send("demo", { recruiter: true });
+  await send("recruiter", { name: "Buyer", company: "Lab", title: "HR", location: "Dubai, UAE" });
+  await buyer.goto(base + "/#talent");
+  await buyer.getByRole("button", { name: "Choose the Starter plan" }).waitFor();
+  assert.deepEqual(await buyer.locator(".plan h2").allInnerTexts(), ["$120", "$250", "$500"]);
+  await shot(buyer, "plans");
+  await buyer.setViewportSize({ width: 390, height: 844 });
+  await shot(buyer, "plans-phone");
+  await buyer.setViewportSize({ width: 1280, height: 800 });
+  const old = { plan: "pro", tier: "starter", monthlyUSD: 100 };
+  assert.equal(await send("checkout", old), 409);
+  assert.equal(await send("checkout", { ...old, tier: "free" }), 400);
+  await buyer.getByRole("button", { name: "Choose the Starter plan" }).click();
+  await buyer.locator("dialog").getByText("$120 / month").waitFor();
+  await buyer.getByRole("button", { name: "Simulate payment" }).click();
+  await buyer.waitForURL(/talent\/#company/);
+  const job = {
+    title: "Engineer", company: "Lab", location: "Dubai, UAE", mode: "Remote",
+    type: "Full-time", salary: "Open", description: "Build", skills: "SQL",
+  };
+  assert.equal(await send("jobs", job), 200);
+  assert.equal(await send("jobs", job), 403);
+  await buyer.goto(base + "/talent/#post");
+  await buyer.getByText("1 of 1 active jobs used.").waitFor();
+  await shot(buyer, "post-full");
+  await buyer.getByRole("link", { name: "choose a bigger plan" }).click();
+  await buyer.getByText("Your current plan").waitFor();
+  await shot(buyer, "plans-upgrade");
+  assert.equal(await buyer.getByRole("button", { name: "Choose the Starter plan" }).count(), 0);
+  await buyer.getByRole("button", { name: "Choose the Business plan" }).click();
+  await buyer.getByText("converted by price").waitFor();
+  await buyer.getByRole("button", { name: "Simulate payment" }).click();
+  await buyer.waitForURL(/talent\/#company/);
+  assert.equal(await send("jobs", job), 200);
+  // Closing a job frees its place.
+  assert.equal(await send("jobs/" + (await me()).posted[0].id + "/close", {}), 200);
+  assert.equal((await me()).user.activeJobs, 1);
 
   // Maintenance blocks new activity but never payment confirmations
   const on = await page.evaluate(() =>
@@ -506,169 +580,84 @@ test("Admin Dashboard UI renders cleanly in browser and enforces maintenance mod
   assert.deepEqual(errors, []);
 });
 
-test("The dashboard needs a passkey, a short session and a new check for risky actions", async (t) => {
-  const base = "http://localhost:4197";
+test("The dashboard session is short and risky actions need a recent sign-in", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
-  const { app, db, run, one } = createAdminHarness(t, base);
-  const email = "admin@youhandpick.com";
-  run("INSERT INTO users(id,email,name) VALUES('adm',?,'Owner')", email);
+  const { app, run, one } = createAdminHarness(t);
+  run("INSERT INTO users(id,email,name) VALUES('adm','admin@youhandpick.com','Owner')");
   run("INSERT INTO users(id,email,name) VALUES('u1','one@example.com','One')");
-  run("INSERT INTO users(id,email,name) VALUES('u2','two@example.com','Two')");
-  run("INSERT INTO sessions VALUES(?,'adm',?)", hash("main"), Date.now() * 2);
-  // The harness ends with its error handler, so put the pages before it.
-  const site = express();
-  site.get("/api/me", (req, res) =>
-    res.json({ admin: "/admin/", user: { id: "adm", email } }),
-  );
-  site.use("/admin", express.static("handpick-admin/dist"));
-  site.use(app);
-  const server = await new Promise((ok) => {
-    const s = site.listen(4197, "localhost", () => ok(s));
-  });
-  t.after(() => server.close());
-
-  const browser = await chromium.launch({ channel: "chrome" });
-  t.after(() => browser.close());
-  const context = await browser.newContext({
-    extraHTTPHeaders: { "x-test-uid": "adm" },
-  });
-  await context.addCookies([{ name: "hp", value: "main", url: base }]);
-  const page = await context.newPage();
-  page.setDefaultTimeout(8000);
-  const device = await context.newCDPSession(page);
-  await device.send("WebAuthn.enable");
-  const { authenticatorId } = await device.send(
-    "WebAuthn.addVirtualAuthenticator",
-    {
-      options: {
-        protocol: "ctap2",
-        transport: "internal",
-        hasResidentKey: true,
-        hasUserVerification: true,
-        isUserVerified: true,
+  const signIn = () => {
+    run("DELETE FROM sessions");
+    openDoor(run, "adm");
+  };
+  const url = await listen(t, app);
+  const call = async (path, method = "GET", body) => {
+    const r = await fetch(url + "/api/admin/" + path, {
+      method,
+      headers: {
+        "x-test-uid": "adm",
+        cookie,
+        "Content-Type": "application/json",
       },
-    },
-  );
-  const allow = (isUserVerified) =>
-    device.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified });
-  const press = (name) => page.getByRole("button", { name }).first().click();
-  const overview = () =>
-    page.getByRole("heading", { name: "Overview" }).waitFor();
-  const api = (path, body, method) =>
-    page.evaluate(
-      async ([path, body, method]) => {
-        const r = await fetch("/api/admin/" + path, {
-          method: method || (body ? "POST" : "GET"),
-          headers: { "Content-Type": "application/json" },
-          body: body && JSON.stringify(body),
-        });
-        return { status: r.status, ...(await r.json().catch(() => ({}))) };
-      },
-      [path, body, method],
-    );
-  const doorKey = async () =>
-    (await context.cookies()).find((c) => c.name === "hpa");
-
-  // A stolen Google account cannot create the first passkey without the code.
-  const code = issueSetupCode(db, email);
-  await page.goto(base + "/admin/");
-  await page.getByLabel("Setup code").fill("0".repeat(32));
-  if (process.env.SHOTS)
-    await page.screenshot({ path: process.env.SHOTS + "/admin-setup.png" });
-  await press("Create passkey");
-  await page.getByRole("alert").waitFor();
-  assert.equal(one("SELECT count(*) n FROM admin_passkeys").n, 0);
-  t.mock.timers.tick(limits.code);
-  assert.equal((await api("passkey/register-options", { code })).status, 400);
-
-  const fresh = issueSetupCode(db, email);
-  await page.getByLabel("Setup code").fill(fresh);
-  await press("Create passkey");
-  await overview();
-  assert.equal(one("SELECT count(*) n FROM admin_setup").n, 0);
-  const first = await doorKey();
-  assert.ok(first.httpOnly && first.sameSite === "Strict");
-
-  // Reading stays open after the fresh window. Risky actions ask again.
-  t.mock.timers.tick(limits.fresh);
-  assert.equal((await api("users")).status, 200);
-  assert.equal((await api("users/u1", undefined, "DELETE")).code, "passkey");
-  assert.equal((await api("export/users")).code, "passkey");
-  assert.equal(
-    (await api("settings", { maintenance_mode: "true" }, "PUT")).code,
-    "passkey",
-  );
-  assert.equal((await api("passkey/register-options", {})).code, "passkey");
-  const download = page.waitForEvent("download");
-  await press("Users & Access");
-  await press("Export CSV");
-  assert.match((await download).suggestedFilename(), /^handpick-users/);
-  // The check issued a new token and the old one stopped working.
-  if (process.env.SHOTS)
-    await page.screenshot({ path: process.env.SHOTS + "/admin-in.png" });
-  assert.notEqual((await doorKey()).value, first.value);
-  assert.equal(
-    one("SELECT 1 FROM admin_sessions WHERE hash=?", hash(first.value)),
-    undefined,
-  );
-  assert.equal((await api("users/u1", undefined, "DELETE")).status, 200);
-
-  // Nothing opens without the fingerprint or PIN, or with a replayed answer.
-  t.mock.timers.tick(limits.idle);
-  assert.equal((await api("users")).code, "passkey");
-  await allow(false);
-  await page.reload();
-  await press("Continue with passkey");
-  await page.getByRole("alert").waitFor();
-  assert.equal((await api("users")).code, "passkey");
-  await allow(true);
-  const answer = await page.evaluate(async () => {
-    const post = (path, body) =>
-      fetch("/api/admin/passkey/" + path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const options = await (await post("options", {})).json();
-    const made = await navigator.credentials.get({
-      publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+      body: body && JSON.stringify(body),
     });
-    const response = made.toJSON();
-    return { response, ok: (await post("verify", { response })).status };
-  });
-  assert.equal(answer.ok, 200);
-  await api("passkey/options", {});
-  assert.equal(
-    (await api("passkey/verify", { response: answer.response })).status,
-    400,
-  );
+    return r.ok ? r.status : (await r.json()).code;
+  };
+  const risky = [
+    ["users/u1", "DELETE"],
+    ["users/u1/access", "POST", { action: "revoke" }],
+    ["users/u1/suspend", "POST", { suspended: true }],
+    ["operations/revoke-all-sessions", "POST", {}],
+    ["operations/backups/x", "GET"],
+    ["settings", "PUT", { maintenance_mode: "true" }],
+    ["export/users", "GET"],
+    ["session/fresh", "POST", {}],
+  ];
+
+  signIn();
+  t.mock.timers.tick(limits.fresh - 1);
+  assert.equal(await call("users"), 200);
+  assert.equal(await call("session/fresh", "POST", {}), 200);
+  t.mock.timers.tick(1);
+  assert.equal(await call("users"), 200);
+  for (const action of risky) assert.equal(await call(...action), "signin");
+  assert.equal(one("SELECT count(*) n FROM users").n, 2);
+  assert.equal(one("SELECT count(*) n FROM platform_settings").n, 0);
+
+  t.mock.timers.tick(limits.idle);
+  assert.equal(await call("users"), "signin");
 
   // Activity cannot stretch a session past its total limit.
-  for (let used = 0; used < limits.life; used += limits.idle - 1) {
-    await api("users");
+  signIn();
+  for (let spent = 0; spent < limits.life; spent += limits.idle - 1) {
+    assert.equal(await call("users"), 200);
     t.mock.timers.tick(limits.idle - 1);
   }
-  assert.equal((await api("users")).code, "passkey");
+  assert.equal(await call("users"), "signin");
 
-  // A new server code revokes a lost device, and signing out ends the session.
-  await page.goto("about:blank");
-  await page.goto(base + "/admin/");
-  await press("Continue with passkey");
-  await overview();
-  assert.equal((await api("users")).status, 200);
-  issueSetupCode(db, email);
-  assert.equal((await api("users")).code, "passkey");
-  assert.equal(one("SELECT count(*) n FROM admin_passkeys").n, 0);
-  assert.ok(
-    one("SELECT count(*) n FROM admin_audit_log WHERE action='passkey.failed'")
-      .n >= 2,
-  );
-  run(
-    "INSERT INTO admin_sessions VALUES('x',?,'adm',?,?)",
-    hash("main"),
-    Date.now(),
-    Date.now(),
-  );
+  signIn();
+  assert.equal(await call("users/u1", "DELETE"), 200);
   run("DELETE FROM sessions");
-  assert.equal(one("SELECT count(*) n FROM admin_sessions").n, 0);
+  assert.equal(one("SELECT count(*) n FROM admin_logins").n, 0);
+});
+
+test("Weak admin passwords are refused and Google alone opens no data", async (t) => {
+  for (const bad of [
+    undefined,
+    "short",
+    "x".repeat(20),
+    "my-Password-is-long-enough",
+    "owner likes green tea",
+    "a1b2c3d4".repeat(17),
+  ])
+    assert.ok(passwordProblem(bad, "Owner@example.com"), String(bad));
+  assert.equal(passwordProblem("river candle orbit fern", "owner@example.com"), "");
+
+  const { app, run } = createAdminHarness(t);
+  run("INSERT INTO users(id,email,name) VALUES('adm','admin@youhandpick.com','Owner')");
+  openDoor(run, "adm", Date.now(), "google");
+  const url = await listen(t, app);
+  const r = await fetch(url + "/api/admin/users", {
+    headers: { "x-test-uid": "adm", cookie },
+  });
+  assert.equal(r.status, 403);
 });
