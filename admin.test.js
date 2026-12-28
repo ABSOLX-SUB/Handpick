@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -469,6 +470,7 @@ test("Admin Dashboard UI renders cleanly in browser and enforces maintenance mod
     "Moderation",
     "Operations",
     "Platform Controls",
+    "Team",
     "Audit Log",
   ]) {
     await page.getByRole("button", { name: label }).first().click();
@@ -488,6 +490,19 @@ test("Admin Dashboard UI renders cleanly in browser and enforces maintenance mod
   const shot = (p, name) =>
     process.env.SHOTS &&
     p.screenshot({ path: process.env.SHOTS + "/" + name + ".png", fullPage: true });
+  await page.getByRole("button", { name: "Team", exact: true }).first().click();
+  await page.getByLabel("Google account email").fill("Helper@example.com");
+  await page.getByLabel("Role", { exact: true }).selectOption("moderator");
+  await page.getByRole("button", { name: "Add team member" }).click();
+  await page.getByLabel("Role of helper@example.com").selectOption("support");
+  await page.getByText("helper@example.com is now Support").waitFor();
+  await shot(page, "team");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, "team-phone");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await page.getByText("helper@example.com was removed").waitFor();
   await page.getByRole("button", { name: "Pricing", exact: true }).first().click();
   const starter = page.getByRole("group", { name: "Starter" });
   await starter.getByLabel("Price per month (USD)").fill("300");
@@ -652,7 +667,7 @@ test("Weak admin passwords are refused and Google alone opens no data", async (t
     assert.ok(passwordProblem(bad, "Owner@example.com"), String(bad));
   assert.equal(passwordProblem("river candle orbit fern", "owner@example.com"), "");
 
-  const { app, run } = createAdminHarness(t);
+  const { app, run, one } = createAdminHarness(t);
   run("INSERT INTO users(id,email,name) VALUES('adm','admin@youhandpick.com','Owner')");
   openDoor(run, "adm", Date.now(), "google");
   const url = await listen(t, app);
@@ -660,4 +675,114 @@ test("Weak admin passwords are refused and Google alone opens no data", async (t
     headers: { "x-test-uid": "adm", cookie },
   });
   assert.equal(r.status, 403);
+
+  // Someone else's Google account can never set a password, theirs or an admin's.
+  run("DELETE FROM sessions");
+  run("INSERT INTO users(id,email,name) VALUES('usr','stranger@example.com','Stranger')");
+  openDoor(run, "usr", Date.now(), "google");
+  const setPassword = (uid) =>
+    fetch(url + "/api/admin/password", {
+      method: "POST",
+      headers: {
+        ...(uid && { "x-test-uid": uid }),
+        cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email: "admin@youhandpick.com",
+        password: "river candle orbit fern",
+      }),
+    }).then((res) => res.status);
+  assert.equal(await setPassword("usr"), 404);
+  assert.equal(await setPassword(), 404);
+  assert.equal(one("SELECT count(*) n FROM admin_passwords").n, 0);
+});
+
+test("Each role reaches only its own part of the dashboard", async (t) => {
+  const { app, run, one } = createAdminHarness(t);
+  for (const [id, email] of [
+    ["adm", "admin@youhandpick.com"],
+    ["sup", "Support@example.com"],
+    ["mod", "mod@example.com"],
+    ["usr", "user@example.com"],
+  ])
+    run("INSERT INTO users(id,email,name) VALUES(?,?,?)", id, email, id);
+  const url = await listen(t, app);
+  let who = "adm";
+  const as = (id) => {
+    who = id;
+    run("DELETE FROM sessions");
+    openDoor(run, id);
+  };
+  const call = async (path, method = "GET", body) =>
+    (
+      await fetch(url + "/api/admin/" + path, {
+        method,
+        headers: {
+          "x-test-uid": who,
+          cookie,
+          "Content-Type": "application/json",
+        },
+        body: body && JSON.stringify(body),
+      })
+    ).status;
+
+  as("adm");
+  const add = (email, role) => call("team", "PUT", { email, role });
+  assert.equal(await add("support@example.com", "support"), 200);
+  assert.equal(await add("mod@example.com", "moderator"), 200);
+  assert.equal(await add("user@example.com", "owner"), 400);
+  assert.equal(await add("user@example.com", "constructor"), 400);
+  assert.equal(await add("not an email", "support"), 400);
+  assert.equal(await add("admin@youhandpick.com", "support"), 409);
+
+  const ownerOnly = [
+    ["overview"],
+    ["orders"],
+    ["operations"],
+    ["settings"],
+    ["settings", "PUT", { maintenance_mode: "true" }],
+    ["team"],
+    ["team", "PUT", { email: "user@example.com", role: "support" }],
+    ["team/mod%40example.com", "DELETE"],
+    ["audit"],
+    ["export/users"],
+    ["operations/backup", "POST", {}],
+    ["operations/revoke-all-sessions", "POST", {}],
+    ["orders/x/status", "POST", {}],
+    ["downloads/x/unlock", "POST", {}],
+    ["users/usr/access", "POST", { action: "revoke" }],
+    ["users/usr", "DELETE"],
+  ];
+  for (const [id, mine, others] of [
+    ["sup", "users", ["jobs", "moderation"]],
+    ["mod", "jobs", ["users", "users/usr"]],
+  ]) {
+    as(id);
+    assert.equal(await call(mine), 200);
+    for (const path of others) assert.equal(await call(path), 403, id + path);
+    for (const action of ownerOnly)
+      assert.equal(await call(...action), 403, id + " " + action[0]);
+  }
+  assert.equal(await call("moderation"), 200);
+
+  // Support can suspend a customer, but not an owner or a colleague.
+  as("sup");
+  assert.equal(await call("users/usr/suspend", "POST", { suspended: true }), 200);
+  for (const id of ["adm", "mod"]) {
+    assert.equal(await call(`users/${id}/suspend`, "POST", { suspended: true }), 403);
+    assert.equal(await call(`users/${id}/sessions/revoke`, "POST", {}), 403);
+    assert.equal(await call(`users/${id}/profile`, "POST", { name: "x" }), 403);
+  }
+
+  // Removed people lose the dashboard at once, even with it open.
+  assert.equal(await call("users"), 200);
+  run("DELETE FROM admin_staff WHERE email='support@example.com'");
+  assert.equal(await call("users"), 404);
+  assert.equal(one("SELECT count(*) n FROM admin_staff").n, 1);
+
+  // A new route without a role check would be open to the whole team.
+  const source = await readFile("admin.js", "utf8");
+  const routes = source.match(/app\.(get|post|put|patch|delete)\("\/api\/admin.*/g);
+  assert.ok(routes.length > 30 && routes.every((r) => /auth, can\("/.test(r)));
 });

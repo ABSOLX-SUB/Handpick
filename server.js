@@ -299,7 +299,7 @@ function login(req, res, id, name, email, method = "google") {
   if (
     !existing &&
     !liveSettings.allowRegistrations &&
-    !isAdminUser({ id, email, suspended: 0 }, env, demo)
+    !adminPages.role({ id, email, suspended: 0 })
   ) {
     throw Object.assign(Error("New registrations are temporarily paused."), {
       http: 403,
@@ -463,7 +463,7 @@ app.get("/api/me", async (req, res) => {
   const info = {
     demo,
     google,
-    admin: isAdminUser(u, env, demo) && tools + "/admin/",
+    admin: !!adminPages.role(u) && tools + "/admin/",
     announcement: liveSettings.announcement_banner || "",
     maintenanceMode: liveSettings.maintenanceMode,
     ai: !!env.OPENAI_API_KEY && liveSettings.aiWritingEnabled,
@@ -1661,7 +1661,9 @@ if (talent) {
   });
 }
 app.use("/admin", (req, res, next) => {
-  if (adminPages.here(req)) next();
+  req.user = sessionUser(req);
+  // The local demo keeps its sign-in button.
+  if (demo || adminPages.visible(req)) next();
   else notFound(req, res);
 });
 app.get(["/admin", "/admin/", "/admin/index.html"], (req, res) => {

@@ -69,8 +69,21 @@ export function isAdminUser(user, env = process.env, demo = env.DEMO !== "false"
   return false;
 }
 
+// Owners come only from ADMIN_EMAILS on the server, so nobody can make
+// themselves one from the dashboard. Anything not listed here is for owners.
+export const ROLES = Object.freeze({
+  support: ["users"],
+  moderator: ["jobs", "moderation"],
+});
+
 export function initAdminSchema(db) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS admin_staff (
+      email TEXT PRIMARY KEY,
+      role TEXT NOT NULL,
+      added_by TEXT NOT NULL,
+      created INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS admin_audit_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       actor_id TEXT NOT NULL,
@@ -208,27 +221,50 @@ export function installAdmin({
 }) {
   initAdminSchema(db);
 
-  // The dashboard only exists on one address.
-  const here = (req) =>
-    !talent || req.hostname === new URL(talent).hostname;
+  const lower = (email) => String(email || "").trim().toLowerCase();
+  const roleOf = (user) => {
+    if (isAdminUser(user, env, demo)) return "owner";
+    if (!user || Number(user.suspended) === 1) return null;
+    const role = one(
+      "SELECT role FROM admin_staff WHERE email=?",
+      lower(user.email),
+    )?.role;
+    return Object.hasOwn(ROLES, role || "") ? role : null;
+  };
+  // The dashboard only exists for a signed-in team member, on one address.
+  const visible = (req) =>
+    !!roleOf(req.user) &&
+    (!talent || req.hostname === new URL(talent).hostname);
   const readLimit = rateLimit({ windowMs: 60000, limit: 120 });
   const writeLimit = rateLimit({ windowMs: 60000, limit: 40 });
   const heavyLimit = rateLimit({ windowMs: 60000, limit: 5 });
 
   // Same answer as an address that doesn't exist, so nobody learns more.
   app.use("/api/admin", (req, res, next) => {
-    check(
-      here(req) &&
-        (req.path === "/login" || isAdminUser(req.user, env, demo)),
-      "Page not found.",
-      404,
-    );
+    check(visible(req), "Page not found.", 404);
+    res.set("Cache-Control", "private, no-store");
     next();
   });
-  const requireAdmin = (req, res, next) => {
-    res.set("Cache-Control", "private, no-store");
-    requireSession(req, res, next);
-  };
+  // Checked on every request, so a changed role applies at once.
+  const can = (permission) => [
+    (req, res, next) => requireSession(req, res, next),
+    (req, res, next) => {
+      const role = roleOf(req.user);
+      check(
+        role === "owner" || ROLES[role]?.includes(permission),
+        "Your role doesn't include this.",
+        403,
+      );
+      next();
+    },
+  ];
+  // Only an owner may act on someone who can open the dashboard.
+  const mayChange = (req, user) =>
+    check(
+      roleOf(req.user) === "owner" || !roleOf(user),
+      "Only an owner can change a team member's account.",
+      403,
+    );
 
   function audit(req, action, targetType, targetId, summary, details = null) {
     run(
@@ -255,7 +291,10 @@ export function installAdmin({
     rateLimit,
     demo,
     origin: talent || base,
-    isAdmin: (user) => isAdminUser(user, env, demo),
+    access: (user) => ({
+      role: roleOf(user),
+      sections: ROLES[roleOf(user)] || null,
+    }),
     login,
     audit,
   });
@@ -307,7 +346,7 @@ export function installAdmin({
   // =========================================================================
   // 1. OVERVIEW & COMMAND CENTER
   // =========================================================================
-  app.get("/api/admin/overview", auth, requireAdmin, readLimit, (req, res) => {
+  app.get("/api/admin/overview", auth, can("owner"), readLimit, (req, res) => {
     const now = Date.now();
     const dayAgo = now - 86400000;
     const weekAgo = now - 7 * 86400000;
@@ -400,7 +439,7 @@ export function installAdmin({
   // =========================================================================
   // 2. USERS & EMPLOYERS MANAGEMENT
   // =========================================================================
-  app.get("/api/admin/users", auth, requireAdmin, readLimit, (req, res) => {
+  app.get("/api/admin/users", auth, can("users"), readLimit, (req, res) => {
     const q = String(req.query.q || "").trim().toLowerCase().slice(0, 120);
     const filter = String(req.query.filter || "all");
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 25));
@@ -443,14 +482,14 @@ export function installAdmin({
       ...row,
       isRecruiter: Boolean(row.company),
       isPro: row.until > now && Boolean(row.company) && !row.suspended,
-      isAdmin: isAdminUser(row, env, demo),
+      isAdmin: !!roleOf(row),
     }));
 
     const items = filter === "admins" ? rows.filter((r) => r.isAdmin) : rows;
     res.json({ total: filter === "admins" ? items.length : total, items });
   });
 
-  app.get("/api/admin/users/:id", auth, requireAdmin, readLimit, (req, res) => {
+  app.get("/api/admin/users/:id", auth, can("users"), readLimit, (req, res) => {
     const id = String(req.params.id || "");
     const user = one(
       `SELECT id, email, name, role, location, skills, visible, sub, customer, until,
@@ -495,7 +534,7 @@ export function installAdmin({
       user: {
         ...user,
         isPro: user.until > now && Boolean(rec) && !user.suspended,
-        isAdmin: isAdminUser(user, env, demo),
+        isAdmin: !!roleOf(user),
       },
       recruiter: rec,
       trial,
@@ -507,7 +546,7 @@ export function installAdmin({
     });
   });
 
-  app.post("/api/admin/users/:id/access", auth, requireAdmin, requireFresh, writeLimit, (req, res) => {
+  app.post("/api/admin/users/:id/access", auth, can("owner"), requireFresh, writeLimit, (req, res) => {
     const id = String(req.params.id || "");
     const user = one("SELECT id, email, name, until FROM users WHERE id=?", id);
     check(user, "User not found.", 404);
@@ -608,11 +647,12 @@ export function installAdmin({
     res.json({ ok: true, until: nextUntil });
   });
 
-  app.post("/api/admin/users/:id/suspend", auth, requireAdmin, requireFresh, writeLimit, (req, res) => {
+  app.post("/api/admin/users/:id/suspend", auth, can("users"), requireFresh, writeLimit, (req, res) => {
     const id = String(req.params.id || "");
     check(id !== req.user.id, "You cannot suspend your own administrator account.");
     const user = one("SELECT id, email, suspended FROM users WHERE id=?", id);
     check(user, "User not found.", 404);
+    mayChange(req, { ...user, suspended: 0 });
     const suspend = req.body?.suspended === true;
     const reason = clean(req.body?.reason || "", 240);
     if (suspend) {
@@ -655,10 +695,11 @@ export function installAdmin({
     res.json({ ok: true, suspended: suspend });
   });
 
-  app.post("/api/admin/users/:id/profile", auth, requireAdmin, writeLimit, (req, res) => {
+  app.post("/api/admin/users/:id/profile", auth, can("users"), writeLimit, (req, res) => {
     const id = String(req.params.id || "");
     const user = one("SELECT id, email, visible, aiConsent FROM users WHERE id=?", id);
     check(user, "User not found.", 404);
+    mayChange(req, user);
     const b = req.body || {};
     const updates = [];
     const vals = [];
@@ -683,10 +724,11 @@ export function installAdmin({
     res.json({ ok: true });
   });
 
-  app.post("/api/admin/users/:id/sessions/revoke", auth, requireAdmin, writeLimit, (req, res) => {
+  app.post("/api/admin/users/:id/sessions/revoke", auth, can("users"), writeLimit, (req, res) => {
     const id = String(req.params.id || "");
     const user = one("SELECT id, email FROM users WHERE id=?", id);
     check(user, "User not found.", 404);
+    mayChange(req, user);
     const currentHash = req.cookies?.hp ? hash(req.cookies.hp) : "";
     const result =
       id === req.user.id
@@ -702,7 +744,7 @@ export function installAdmin({
     res.json({ ok: true, revoked: result.changes });
   });
 
-  app.delete("/api/admin/users/:id", auth, requireAdmin, requireFresh, writeLimit, (req, res) => {
+  app.delete("/api/admin/users/:id", auth, can("owner"), requireFresh, writeLimit, (req, res) => {
     const id = String(req.params.id || "");
     check(id !== req.user.id, "You cannot delete your own administrator account.");
     const user = one("SELECT id, email FROM users WHERE id=?", id);
@@ -715,7 +757,7 @@ export function installAdmin({
   // =========================================================================
   // 3. JOBS CONTROL (DIRECT + IMPORTED)
   // =========================================================================
-  app.get("/api/admin/jobs", auth, requireAdmin, readLimit, (req, res) => {
+  app.get("/api/admin/jobs", auth, can("jobs"), readLimit, (req, res) => {
     const q = String(req.query.q || "").trim().toLowerCase().slice(0, 120);
     const source = String(req.query.source || "all");
     const status = String(req.query.status || "all");
@@ -757,7 +799,7 @@ export function installAdmin({
     res.json({ total, items });
   });
 
-  app.post("/api/admin/jobs", auth, requireAdmin, writeLimit, (req, res) => {
+  app.post("/api/admin/jobs", auth, can("jobs"), writeLimit, (req, res) => {
     const b = req.body || {};
     const title = clean(b.title, 120);
     const company = clean(b.company, 120);
@@ -798,7 +840,7 @@ export function installAdmin({
     res.status(201).json({ job });
   });
 
-  app.patch("/api/admin/jobs/:id", auth, requireAdmin, writeLimit, (req, res) => {
+  app.patch("/api/admin/jobs/:id", auth, can("jobs"), writeLimit, (req, res) => {
     const id = Number(req.params.id);
     check(Number.isSafeInteger(id), "Invalid job ID.");
     const job = one("SELECT * FROM jobs WHERE id=?", id);
@@ -863,7 +905,7 @@ export function installAdmin({
     res.json({ ok: true, job: one("SELECT * FROM jobs WHERE id=?", id) });
   });
 
-  app.delete("/api/admin/jobs/:id", auth, requireAdmin, requireFresh, writeLimit, (req, res) => {
+  app.delete("/api/admin/jobs/:id", auth, can("jobs"), requireFresh, writeLimit, (req, res) => {
     const id = Number(req.params.id);
     check(Number.isSafeInteger(id), "Invalid job ID.");
     const job = one("SELECT id, title, company FROM jobs WHERE id=?", id);
@@ -876,7 +918,7 @@ export function installAdmin({
   // =========================================================================
   // 4. BILLING, ORDERS & DOWNLOADS
   // =========================================================================
-  app.get("/api/admin/orders", auth, requireAdmin, readLimit, (req, res) => {
+  app.get("/api/admin/orders", auth, can("owner"), readLimit, (req, res) => {
     const q = String(req.query.q || "").trim().toLowerCase().slice(0, 120);
     const status = String(req.query.status || "all");
     const plan = String(req.query.plan || "all");
@@ -930,7 +972,7 @@ export function installAdmin({
     res.json({ total, items, downloads, summary });
   });
 
-  app.post("/api/admin/orders/:id/status", auth, requireAdmin, requireFresh, writeLimit, (req, res) => {
+  app.post("/api/admin/orders/:id/status", auth, can("owner"), requireFresh, writeLimit, (req, res) => {
     const id = String(req.params.id || "");
     const status = String(req.body?.status || "");
     const reason = clean(req.body?.reason || "", 240);
@@ -980,7 +1022,7 @@ export function installAdmin({
     res.json({ ok: true, status });
   });
 
-  app.post("/api/admin/downloads/:id/unlock", auth, requireAdmin, writeLimit, (req, res) => {
+  app.post("/api/admin/downloads/:id/unlock", auth, can("owner"), writeLimit, (req, res) => {
     const id = String(req.params.id || "");
     const dl = one("SELECT id, uid, paid FROM downloads WHERE id=?", id);
     check(dl, "Resume download not found.", 404);
@@ -992,7 +1034,7 @@ export function installAdmin({
   // =========================================================================
   // 5. MODERATION (REVIEWS, INTERVIEWS, LINKEDIN, MAIL)
   // =========================================================================
-  app.get("/api/admin/moderation", auth, requireAdmin, readLimit, (req, res) => {
+  app.get("/api/admin/moderation", auth, can("moderation"), readLimit, (req, res) => {
     const flaggedOnly = req.query.flaggedOnly === "true";
     const reviews = all(
       `SELECT r.id, r.company, r.uid, u.email authorEmail, u.name authorName,
@@ -1040,7 +1082,7 @@ export function installAdmin({
     res.json({ reviews, voiceInterviews, bookings, linkedinPosts, mailLogs });
   });
 
-  app.post("/api/admin/reviews/:id/dismiss-flags", auth, requireAdmin, writeLimit, (req, res) => {
+  app.post("/api/admin/reviews/:id/dismiss-flags", auth, can("moderation"), writeLimit, (req, res) => {
     const id = Number(req.params.id);
     check(Number.isSafeInteger(id), "Invalid review ID.");
     const rev = one("SELECT id, company FROM reviews WHERE id=?", id);
@@ -1050,7 +1092,7 @@ export function installAdmin({
     res.json({ ok: true, dismissed: removed });
   });
 
-  app.delete("/api/admin/reviews/:id", auth, requireAdmin, requireFresh, writeLimit, (req, res) => {
+  app.delete("/api/admin/reviews/:id", auth, can("moderation"), requireFresh, writeLimit, (req, res) => {
     const id = Number(req.params.id);
     check(Number.isSafeInteger(id), "Invalid review ID.");
     const rev = one("SELECT id, company, title FROM reviews WHERE id=?", id);
@@ -1060,7 +1102,7 @@ export function installAdmin({
     res.json({ ok: true });
   });
 
-  app.post("/api/admin/interviews/:id/status", auth, requireAdmin, writeLimit, (req, res) => {
+  app.post("/api/admin/interviews/:id/status", auth, can("moderation"), writeLimit, (req, res) => {
     const id = String(req.params.id || "");
     const item = one("SELECT id, company, name FROM voice_interviews WHERE id=?", id);
     check(item, "Voice interview not found.", 404);
@@ -1081,7 +1123,7 @@ export function installAdmin({
     res.json({ ok: true });
   });
 
-  app.post("/api/admin/linkedin/:id/cancel", auth, requireAdmin, writeLimit, (req, res) => {
+  app.post("/api/admin/linkedin/:id/cancel", auth, can("moderation"), writeLimit, (req, res) => {
     check(tableExists(db, "linkedin_posts"), "LinkedIn table unavailable.", 404);
     const id = String(req.params.id || "");
     const post = one("SELECT id, authorName, state FROM linkedin_posts WHERE id=?", id);
@@ -1094,7 +1136,7 @@ export function installAdmin({
   // =========================================================================
   // 6. SYSTEM OPERATIONS, BACKUPS & DATA HYGIENE
   // =========================================================================
-  app.get("/api/admin/operations", auth, requireAdmin, readLimit, (req, res) => {
+  app.get("/api/admin/operations", auth, can("owner"), readLimit, (req, res) => {
     const now = Date.now();
     const runs = all("SELECT * FROM import_runs ORDER BY id DESC LIMIT 20");
     const feedsTotal = safeCount(db, "SELECT count(*) n FROM feeds");
@@ -1131,7 +1173,7 @@ export function installAdmin({
     });
   });
 
-  app.post("/api/admin/operations/backup", auth, requireAdmin, heavyLimit, async (req, res) => {
+  app.post("/api/admin/operations/backup", auth, can("owner"), heavyLimit, async (req, res) => {
     check(env.NODE_ENV !== "test" || env.BACKUP_DIR, "Backup requires a disk-backed database.", 400);
     const file = await createBackup(env);
     const st = statSync(file);
@@ -1139,7 +1181,7 @@ export function installAdmin({
     res.json({ ok: true, file, size: st.size, backups: listBackups(env).files });
   });
 
-  app.get("/api/admin/operations/backups/:name", auth, requireAdmin, requireFresh, heavyLimit, (req, res) => {
+  app.get("/api/admin/operations/backups/:name", auth, can("owner"), requireFresh, heavyLimit, (req, res) => {
     const name = String(req.params.name || "");
     check(
       /^(?:handpick|demo)-\d{4}-\d\d-\d\dT[\d-]+Z\.sqlite$/.test(name),
@@ -1153,7 +1195,7 @@ export function installAdmin({
     res.download(full, name);
   });
 
-  app.post("/api/admin/operations/sync", auth, requireAdmin, heavyLimit, (req, res) => {
+  app.post("/api/admin/operations/sync", auth, can("owner"), heavyLimit, (req, res) => {
     check(!syncInProgress, "A job-board sync is already running.", 409);
     syncInProgress = true;
     lastSyncError = null;
@@ -1168,7 +1210,7 @@ export function installAdmin({
     res.status(202).json({ ok: true, started: true });
   });
 
-  app.post("/api/admin/operations/cleanup", auth, requireAdmin, writeLimit, (req, res) => {
+  app.post("/api/admin/operations/cleanup", auth, can("owner"), writeLimit, (req, res) => {
     const now = Date.now();
     const expiredJobs = expireJobs(db);
     const expiredSessions = run("DELETE FROM sessions WHERE expires<=?", now).changes;
@@ -1189,7 +1231,7 @@ export function installAdmin({
     res.json({ ok: true, ...summary });
   });
 
-  app.post("/api/admin/operations/revoke-all-sessions", auth, requireAdmin, requireFresh, heavyLimit, (req, res) => {
+  app.post("/api/admin/operations/revoke-all-sessions", auth, can("owner"), requireFresh, heavyLimit, (req, res) => {
     const currentHash = req.cookies?.hp ? hash(req.cookies.hp) : "";
     const revoked = run("DELETE FROM sessions WHERE hash<>?", currentHash).changes;
     audit(
@@ -1205,14 +1247,14 @@ export function installAdmin({
   // =========================================================================
   // 7. PLATFORM CONTROLS & SETTINGS
   // =========================================================================
-  app.get("/api/admin/settings", auth, requireAdmin, readLimit, (req, res) => {
+  app.get("/api/admin/settings", auth, can("owner"), readLimit, (req, res) => {
     res.json({
       settings: getPlatformSettings(db, env),
       integrations: integrationStatus(),
     });
   });
 
-  app.put("/api/admin/settings", auth, requireAdmin, requireFresh, writeLimit, (req, res) => {
+  app.put("/api/admin/settings", auth, can("owner"), requireFresh, writeLimit, (req, res) => {
     const b = req.body || {};
     const changed = {};
     const now = Date.now();
@@ -1251,7 +1293,7 @@ export function installAdmin({
   // =========================================================================
   // 8. AUDIT LOG & CSV EXPORTS
   // =========================================================================
-  app.get("/api/admin/audit", auth, requireAdmin, readLimit, (req, res) => {
+  app.get("/api/admin/audit", auth, can("owner"), readLimit, (req, res) => {
     const q = String(req.query.q || "").trim().toLowerCase().slice(0, 120);
     const action = String(req.query.action || "").trim();
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 30));
@@ -1283,7 +1325,7 @@ export function installAdmin({
     res.json({ total, items, actions });
   });
 
-  app.get("/api/admin/export/:kind", auth, requireAdmin, requireFresh, heavyLimit, (req, res) => {
+  app.get("/api/admin/export/:kind", auth, can("owner"), requireFresh, heavyLimit, (req, res) => {
     const kind = String(req.params.kind || "");
     check(["users", "jobs", "orders", "audit"].includes(kind), "Unsupported export type.");
     let headers = [];
@@ -1316,10 +1358,58 @@ export function installAdmin({
       .send(toCSV(headers, rows));
   });
 
+  // =========================================================================
+  // TEAM & ROLES
+  // =========================================================================
+  const team = () => ({
+    owners: parseAdminEmails(env),
+    staff: all("SELECT email, role, added_by, created FROM admin_staff ORDER BY email"),
+  });
+  app.get("/api/admin/team", auth, can("owner"), readLimit, (req, res) =>
+    res.json(team()),
+  );
+  app.put("/api/admin/team", auth, can("owner"), requireFresh, writeLimit, (req, res) => {
+    const email = lower(req.body?.email);
+    const role = String(req.body?.role || "");
+    check(address(email), "Enter a valid email address.");
+    check(Object.hasOwn(ROLES, role), "Choose a role.");
+    check(!parseAdminEmails(env).includes(email), "This person is already an owner.", 409);
+    run(
+      `INSERT INTO admin_staff VALUES(?,?,?,?)
+       ON CONFLICT(email) DO UPDATE SET role=excluded.role`,
+      email,
+      role,
+      String(req.user.email),
+      Date.now(),
+    );
+    audit(req, "team.set_role", "staff", email, `Made ${email} ${role}`, { role });
+    res.json(team());
+  });
+  app.delete("/api/admin/team/:email", auth, can("owner"), requireFresh, writeLimit, (req, res) => {
+    const email = lower(req.params.email);
+    check(
+      run("DELETE FROM admin_staff WHERE email=?", email).changes,
+      "Team member not found.",
+      404,
+    );
+    // Added again later, they start with a new password.
+    run(
+      "DELETE FROM admin_passwords WHERE uid IN (SELECT id FROM users WHERE lower(email)=?)",
+      email,
+    );
+    run(
+      "DELETE FROM admin_logins WHERE uid IN (SELECT id FROM users WHERE lower(email)=?)",
+      email,
+    );
+    audit(req, "team.remove", "staff", email, `Removed ${email} from the team`);
+    res.json(team());
+  });
+
   return {
-    here,
+    visible,
+    role: roleOf,
     signedIn: (req, res, user, siteToken, method) =>
-      isAdminUser(user, env, demo) &&
+      roleOf(user) &&
       start(req, res, user, siteToken, method),
   };
 }

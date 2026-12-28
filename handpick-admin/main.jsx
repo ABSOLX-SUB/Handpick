@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Tag,
+  UserCog,
   Users,
   X,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import {
   OperationsPanel,
   OrdersPanel,
   PricingPanel,
+  TeamPanel,
   UsersPanel,
   adminApi,
   fmtBytes,
@@ -52,6 +54,7 @@ const NAV_ITEMS = [
   { id: "moderation", label: "Moderation", icon: Flag },
   { id: "operations", label: "Operations", icon: Database },
   { id: "controls", label: "Platform Controls", icon: SlidersHorizontal },
+  { id: "team", label: "Team", icon: UserCog },
   { id: "audit", label: "Audit Log", icon: ScrollText },
 ];
 
@@ -323,12 +326,12 @@ function PasswordForm({ email, create, submit, children }) {
   const [shown, setShown] = useState(false);
   async function send(e) {
     e.preventDefault();
-    const { username, password } = e.target.elements;
+    const { password } = e.target.elements;
     setBusy(true);
     setError("");
     try {
       await adminApi(create ? "password" : "login", {
-        body: { email: username.value, password: password.value },
+        body: { password: password.value },
       });
       await submit();
     } catch (err) {
@@ -346,10 +349,8 @@ function PasswordForm({ email, create, submit, children }) {
           name="username"
           type="email"
           autoComplete="username"
-          defaultValue={email}
-          readOnly={!!email}
-          autoFocus={!email}
-          required
+          value={email}
+          readOnly
         />
       </div>
       <div className="field">
@@ -364,7 +365,7 @@ function PasswordForm({ email, create, submit, children }) {
           autoComplete={create ? "new-password" : "current-password"}
           minLength={create ? 15 : undefined}
           maxLength={128}
-          autoFocus={!!email}
+          autoFocus
           aria-describedby={create ? "admin-password-help" : undefined}
           required
         />
@@ -451,7 +452,7 @@ function AdminApp() {
   const [me, setMe] = useState(null);
   const [gate, setGate] = useState({});
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState(routeFromHash);
+  const [route, setTab] = useState(routeFromHash);
   const [compact, setCompact] = useState(false);
   const [toast, setToast] = useState(null);
   const [flagCount, setFlagCount] = useState(0);
@@ -477,7 +478,7 @@ function AdminApp() {
       const next = data.admin ? await adminApi("session") : {};
       setGate(next);
       setMe(data);
-      if (next.verified) {
+      if (next.verified && next.role === "owner") {
         adminApi("overview")
           .then((ov) => setFlagCount(ov?.kpis?.flaggedReviews || 0))
           .catch(() => {});
@@ -509,6 +510,8 @@ function AdminApp() {
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
+    // Signed out, this address no longer exists.
+    if (!me.demo) return location.assign(site.talent);
     await refreshSession();
   }
 
@@ -530,6 +533,12 @@ function AdminApp() {
     );
   }
 
+  // Signed out in another tab: the server answers "Page not found" from here on.
+  if (me && !me.demo && !me.user) {
+    location.replace(site.talent);
+    return null;
+  }
+
   if (!gate.verified) {
     // Coming back from Google as an admin leads to choosing a password.
     if (gate.canReset && (section || !gate.hasPassword))
@@ -546,12 +555,14 @@ function AdminApp() {
           ? "Google sign-in was canceled."
           : authError
             ? "Google sign-in failed. Try again."
-            : section && me?.user && !me.admin
-              ? "That Google account is not an administrator."
-              : "";
+            : "";
     return (
       <Gate title="Administrator sign-in">
-        <p>For Handpick administrators only.</p>
+        <p>
+          {me?.demo || gate.hasPassword
+            ? "Enter your password to open the dashboard."
+            : "Continue with Google to create your password."}
+        </p>
         {problem && (
           <div className="banner danger" role="alert">
             <span>{problem}</span>
@@ -565,24 +576,35 @@ function AdminApp() {
           >
             Local demo admin sign-in
           </button>
-        ) : (
-          <PasswordForm submit={refreshSession}>
-            {me?.google && (
-              <button
-                type="button"
-                className="btn full"
-                onClick={resetWithGoogle}
-              >
-                Set or reset password with Google
-              </button>
-            )}
+        ) : gate.hasPassword ? (
+          <PasswordForm email={me.user.email} submit={refreshSession}>
+            <button
+              type="button"
+              className="btn full"
+              onClick={resetWithGoogle}
+            >
+              Forgot password
+            </button>
           </PasswordForm>
+        ) : (
+          <button
+            type="button"
+            className="btn dark full"
+            onClick={resetWithGoogle}
+          >
+            Continue with Google
+          </button>
         )}
       </Gate>
     );
   }
 
-  const currentNav = NAV_ITEMS.find((n) => n.id === tab) || NAV_ITEMS[0];
+  // The server enforces this too. Owners have no list, they see everything.
+  const navItems = NAV_ITEMS.filter(
+    (n) => !gate.sections || gate.sections.includes(n.id),
+  );
+  const currentNav = navItems.find((n) => n.id === route) || navItems[0];
+  const tab = currentNav.id;
 
   function renderNav(iconsOnly) {
     return (
@@ -599,7 +621,7 @@ function AdminApp() {
           )}
         </div>
         <nav className="adm-nav" aria-label="Admin sections">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+          {navItems.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
@@ -692,14 +714,19 @@ function AdminApp() {
             <OverviewPanel notify={notify} onNavigate={navigate} />
           )}
           {tab === "users" && (
-            <UsersPanel notify={notify} currentUserId={me.user.id} />
+            <UsersPanel
+              notify={notify}
+              currentUserId={me.user.id}
+              owner={gate.role === "owner"}
+            />
           )}
-          {tab === "jobs" && <JobsPanel notify={notify} />}
+          {tab === "jobs" && <JobsPanel notify={notify} owner={gate.role === "owner"} />}
           {tab === "orders" && <OrdersPanel notify={notify} />}
           {tab === "pricing" && <PricingPanel notify={notify} />}
           {tab === "moderation" && <ModerationPanel notify={notify} />}
           {tab === "operations" && <OperationsPanel notify={notify} />}
           {tab === "controls" && <ControlsPanel notify={notify} />}
+          {tab === "team" && <TeamPanel notify={notify} />}
           {tab === "audit" && <AuditPanel notify={notify} />}
         </main>
       </div>

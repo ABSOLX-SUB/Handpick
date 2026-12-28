@@ -54,9 +54,11 @@ export async function adminApi(path, opts = {}) {
   const res = await fetch("/api/admin/" + path, {
     method,
     credentials: "same-origin",
-    headers:
-      opts.body !== undefined ? { "Content-Type": "application/json" } : {},
-    ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+    // The server refuses changes without a JSON body, deletes included.
+    ...(method !== "GET" && {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(opts.body ?? {}),
+    }),
   });
   const text = await res.text();
   let data = {};
@@ -142,6 +144,7 @@ export function ConfirmDialog({
 }) {
   const ref = useRef(null);
   const [typed, setTyped] = useState("");
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -149,6 +152,7 @@ export function ConfirmDialog({
     if (!el) return;
     if (open) {
       setTyped("");
+      setError("");
       if (!el.open) el.showModal();
     } else if (el.open) {
       el.close();
@@ -185,6 +189,11 @@ export function ConfirmDialog({
           />
         </div>
       )}
+      {error && (
+        <div className="banner danger" role="alert" style={{ marginBottom: 14 }}>
+          <span>{error}</span>
+        </div>
+      )}
       <div className="toolbar-group" style={{ justifyContent: "flex-end" }}>
         <button className="btn" type="button" disabled={busy} onClick={onCancel}>
           Cancel
@@ -198,6 +207,8 @@ export function ConfirmDialog({
             try {
               await onConfirm();
               onCancel();
+            } catch (e) {
+              setError(e.message);
             } finally {
               setBusy(false);
             }
@@ -234,7 +245,7 @@ function TableSkeleton({ cols = 5, rows = 6 }) {
 // ============================================================================
 // 1. USERS & ACCESS CONTROL PANEL
 // ============================================================================
-export function UsersPanel({ notify, currentUserId }) {
+export function UsersPanel({ notify, currentUserId, owner }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
   const [offset, setOffset] = useState(0);
@@ -356,9 +367,11 @@ export function UsersPanel({ notify, currentUserId }) {
               </div>
             </div>
             <div className="toolbar-group">
+              {owner && (
               <DownloadButton path="export/users" notify={notify}>
                 <Download size={14} /> Export CSV
               </DownloadButton>
+              )}
               <button className="btn sm" type="button" onClick={() => load(offset)}>
                 <RefreshCw size={14} /> Refresh
               </button>
@@ -532,6 +545,7 @@ export function UsersPanel({ notify, currentUserId }) {
               </div>
             </div>
 
+            {owner && (
             <div className="drawer-section">
               <h3>Employer Profile &amp; Pro Entitlements</h3>
               <div className="form-grid">
@@ -666,7 +680,9 @@ export function UsersPanel({ notify, currentUserId }) {
                 </button>
               </div>
             </div>
+            )}
 
+            {(owner || !detail.user.isAdmin) && (
             <div className="drawer-section">
               <h3>Profile Visibility, Consent &amp; Sessions</h3>
               <div className="row-actions">
@@ -725,6 +741,7 @@ export function UsersPanel({ notify, currentUserId }) {
                 </button>
               </div>
             </div>
+            )}
 
             <div className="drawer-section">
               <h3>Connected Integrations</h3>
@@ -740,7 +757,8 @@ export function UsersPanel({ notify, currentUserId }) {
               </div>
             </div>
 
-            {detail.user.id !== currentUserId && (
+            {detail.user.id !== currentUserId &&
+              (owner || !detail.user.isAdmin) && (
               <div className="drawer-section">
                 <h3>Account Suspension &amp; Removal</h3>
                 <div className="field">
@@ -788,6 +806,7 @@ export function UsersPanel({ notify, currentUserId }) {
                       <Ban size={14} /> Suspend account
                     </button>
                   )}
+                  {owner && (
                   <button
                     type="button"
                     className="btn primary sm"
@@ -813,6 +832,7 @@ export function UsersPanel({ notify, currentUserId }) {
                   >
                     <Trash2 size={14} /> Delete account
                   </button>
+                  )}
                 </div>
               </div>
             )}
@@ -832,7 +852,7 @@ export function UsersPanel({ notify, currentUserId }) {
 // ============================================================================
 // 2. JOBS CONTROL PANEL (DIRECT + IMPORTED)
 // ============================================================================
-export function JobsPanel({ notify }) {
+export function JobsPanel({ notify, owner }) {
   const [q, setQ] = useState("");
   const [source, setSource] = useState("all");
   const [status, setStatus] = useState("all");
@@ -971,9 +991,11 @@ export function JobsPanel({ notify }) {
               </select>
             </div>
             <div className="toolbar-group">
+              {owner && (
               <DownloadButton path="export/jobs" notify={notify}>
                 <Download size={14} /> Export CSV
               </DownloadButton>
+              )}
               <button
                 type="button"
                 className="btn primary sm"
@@ -2333,6 +2355,190 @@ export function PricingPanel({ notify }) {
         </p>
       </div>
     </form>
+  );
+}
+
+const roles = {
+  support: [
+    "Support",
+    "Can view user accounts, suspend them, sign them out and hide profiles.",
+  ],
+  moderator: ["Moderator", "Can manage jobs, reviews and reported content."],
+};
+
+export function TeamPanel({ notify }) {
+  const [team, setTeam] = useState(null);
+  const [role, setRole] = useState("support");
+  const [busy, setBusy] = useState(false);
+  const [confirmState, setConfirmState] = useState(null);
+
+  useEffect(() => {
+    adminApi("team")
+      .then(setTeam)
+      .catch((e) => notify(e.message, true));
+  }, []);
+
+  async function save(email, next) {
+    setBusy(true);
+    try {
+      setTeam(
+        await adminApi("team", { method: "PUT", body: { email, role: next } }),
+      );
+      notify(email + " is now " + roles[next][0]);
+      return true;
+    } catch (e) {
+      notify(e.message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!team)
+    return (
+      <div className="panel">
+        <TableSkeleton cols={3} rows={3} />
+      </div>
+    );
+
+  return (
+    <>
+      <form
+        className="panel team"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          if (await save(form.elements.email.value.trim(), role)) form.reset();
+        }}
+      >
+        <div className="panel-head">
+          <h2>Add a team member</h2>
+        </div>
+        <div className="panel-body">
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="team-email">Google account email</label>
+              <input
+                id="team-email"
+                name="email"
+                type="email"
+                className="input"
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="team-role">Role</label>
+              <select
+                id="team-role"
+                className="select"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+              >
+                {Object.entries(roles).map(([id, [name]]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="cell-sub">
+            {roles[role][1]} They sign in to Handpick with this Google account,
+            then open Admin console from their account page.
+          </p>
+          <button type="submit" className="btn primary sm" disabled={busy}>
+            Add team member
+          </button>
+        </div>
+      </form>
+      <div className="panel">
+        <div className="panel-head">
+          <h2>Who can open this dashboard</h2>
+        </div>
+        <div className="table-wrap">
+          <table className="data">
+            <thead>
+              <tr>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Added</th>
+                <th aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {team.owners.map((email) => (
+                <tr key={email}>
+                  <td>{email}</td>
+                  <td>Owner</td>
+                  <td>
+                    <span className="cell-sub">Set on the server</span>
+                  </td>
+                  <td />
+                </tr>
+              ))}
+              {team.staff.map((person) => (
+                <tr key={person.email}>
+                  <td>{person.email}</td>
+                  <td>
+                    <select
+                      className="select"
+                      aria-label={"Role of " + person.email}
+                      disabled={busy}
+                      value={person.role}
+                      onChange={(e) => save(person.email, e.target.value)}
+                    >
+                      {Object.entries(roles).map(([id, [name]]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <span className="cell-sub">
+                      {fmtDate(person.created)} by {person.added_by}
+                    </span>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn danger sm"
+                      disabled={busy}
+                      onClick={() =>
+                        setConfirmState({
+                          title: "Remove from the team?",
+                          message:
+                            person.email +
+                            " loses access to this dashboard immediately. Their Handpick account stays.",
+                          confirmLabel: "Remove",
+                          danger: true,
+                          onConfirm: async () => {
+                            setTeam(
+                              await adminApi(
+                                "team/" + encodeURIComponent(person.email),
+                                { method: "DELETE" },
+                              ),
+                            );
+                            notify(person.email + " was removed");
+                          },
+                        })
+                      }
+                    >
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        {...(confirmState || {})}
+        onCancel={() => setConfirmState(null)}
+      />
+    </>
   );
 }
 

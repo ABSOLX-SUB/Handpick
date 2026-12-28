@@ -152,12 +152,13 @@ Run a single app container. SQLite, rate limits, imports and AI allowances live 
 
 ## Admin dashboard security
 
-- Admins sign in at `/admin` with their email and password. With separate addresses, the page exists only on the Talent one. Everyone else can see the form, but the data addresses answer "not found".
-- To create or reset a password, choose **Set or reset password with Google** and use a Google account in `ADMIN_EMAILS`. Google opens only the password form, for 15 minutes. Turn on 2-Step Verification for that account, because whoever controls it can reset the password.
+- `/admin` and `/api/admin` answer "not found" to everyone except a signed-in team member. With separate addresses, they exist only on the Talent one. Opening the dashboard takes two steps: sign in to Handpick with Google, open **Admin console** from the account page, then enter the dashboard password.
+- Owners are the Google accounts in `ADMIN_EMAILS`. They can do everything, and can only be changed on the server. Owners add other people under **Team**: *Support* can view, suspend, sign out and hide user accounts, and *Moderator* can manage jobs, reviews and reported content. Everything else is for owners only. The server checks the role on every request, so removing someone works immediately.
+- To create or reset the password, continue with Google. That works for 15 minutes and opens nothing else. Every team member should turn on 2-Step Verification, because whoever controls the Google account can reset the password.
 - Passwords have at least 15 characters and are stored as salted scrypt hashes. Setting a new one ends every open dashboard session of that admin.
-- Ten wrong passwords for one email, or 20 from one address, block more tries for 15 minutes. A reset with Google still works, but signing in with the new password on another device waits for the block to end.
+- Ten wrong passwords for one account block more tries for 15 minutes.
 - A dashboard session ends after 1 hour idle or 12 hours in total. Changing access, deleting, exporting, downloading backups and changing settings need the password from the last hour.
-- Sign-ins, wrong passwords for an admin and password changes are in the audit log.
+- Sign-ins, wrong passwords, password changes and team changes are in the audit log.
 
 ## Before public launch
 

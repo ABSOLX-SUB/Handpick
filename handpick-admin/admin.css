@@ -698,6 +698,7 @@ table.data tbody tr:hover {
   gap: 5px;
 }
 
+.team,
 .pricing {
   max-width: 720px;
 }
@@ -723,6 +724,11 @@ table.data tbody tr:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.team .btn {
+  margin-top: 14px;
+}
+
+.team p,
 .pricing p {
   max-width: 65ch;
   margin: 6px 0 0;

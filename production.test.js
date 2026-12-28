@@ -636,7 +636,7 @@ test("Each site has its own address with one sign-in", async (t) => {
     assert.equal(page.url(), jobs + "/#job?ref=" + "0".repeat(24));
   }
 
-  // The admin page exists on one address. Its data exists for admins only.
+  // To strangers the admin page is an address that doesn't exist.
   const visitor = await context.newPage();
   const visit = async (address) => {
     const r = await visitor.goto(address);
@@ -644,11 +644,9 @@ test("Each site has its own address with one sign-in", async (t) => {
   };
   const missing = await visit(talent + "/nothing-here");
   assert.equal(missing[0], 404);
-  for (const path of ["/admin", "/admin/", "/admin/index.html"]) {
-    assert.deepEqual(await visit(jobs + path), missing);
-    assert.equal((await visit(talent + path))[0], 200);
-  }
   for (const site of [jobs, talent]) {
+    for (const path of ["/admin", "/admin/", "/admin/index.html", "/%61dmin/"])
+      assert.deepEqual(await visit(site + path), missing);
     assert.deepEqual(
       await visit(site + "/api/admin/overview"),
       await visit(site + "/api/nothing-here"),
@@ -684,15 +682,15 @@ test("Each site has its own address with one sign-in", async (t) => {
     process.env.SHOTS &&
     page.screenshot({ path: process.env.SHOTS + "/" + name + ".png" });
   const heading = (name) => page.getByRole("heading", { name }).waitFor();
-  const tryLogin = (email, password) =>
+  const tryLogin = (password) =>
     page.evaluate(
-      ([email, password]) =>
+      (password) =>
         fetch("/api/admin/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ password }),
         }).then(async (r) => [r.status, (await r.json()).error]),
-      [email, password],
+      password,
     );
   await page.goto(jobs + "/#account");
   await page.getByRole("link", { name: "Admin console" }).click();
@@ -710,21 +708,25 @@ test("Each site has its own address with one sign-in", async (t) => {
   assert.ok(door.httpOnly && door.sameSite === "Strict");
   assert.equal(door.domain, "talent.handpick.localhost");
 
-  // Signed out, only the right email and password open it again.
+  // Signed out, the page and its sign-in are gone again.
   await click("Sign out");
+  await page.waitForURL(talent + "/");
+  assert.deepEqual(await visit(talent + "/admin/"), missing);
+  assert.equal((await tryLogin(secret))[0], 404);
+
+  // Google shows the page again, and the password opens it.
+  await page.goto(talent + "/#signin");
+  await page.getByText("Continue with Google").click();
+  await page.waitForURL(/signed=1|#company/);
+  await page.goto(talent + "/admin/");
   await heading("Administrator sign-in");
-  const wrong = [401, "Wrong email or password."];
-  assert.deepEqual(await tryLogin("boss@example.com", "wrong"), wrong);
-  assert.deepEqual(await tryLogin("nobody@example.com", secret), wrong);
-  assert.equal((await tryLogin("boss@example.com", { a: 1 }))[0], 400);
-  await page.getByLabel("Email").fill("Boss@example.com");
+  assert.equal((await visit(talent + "/api/admin/users"))[0], 403);
+  const wrong = [401, "Wrong password."];
+  assert.equal((await tryLogin({ a: 1 }))[0], 400);
   await page.getByLabel("Password", { exact: true }).fill("not the password");
   await click("Sign in");
   await page.getByRole("alert").getByText(wrong[1]).waitFor();
   await shot("admin-login");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await shot("admin-login-phone");
-  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByLabel("Password", { exact: true }).fill(secret);
   await click("Sign in");
   await heading("Overview");
@@ -734,7 +736,6 @@ test("Each site has its own address with one sign-in", async (t) => {
   assert.equal((await visit(talent + "/api/admin/users"))[0], 403);
   await page.goto(talent + "/admin/#users");
   await page.reload();
-  await page.getByLabel("Email").fill("boss@example.com");
   await page.getByLabel("Password", { exact: true }).fill(secret);
   await click("Sign in");
   await heading("Users & Access");
@@ -755,22 +756,21 @@ test("Each site has its own address with one sign-in", async (t) => {
   await click("Export CSV");
   assert.match((await saved).suggestedFilename(), /^handpick-users/);
 
-  // Guessing is stopped, for real and unknown emails alike.
-  for (const email of ["boss@example.com", "nobody@example.com"]) {
-    let last;
-    for (let i = 0; i < 11; i++) last = await tryLogin(email, "guess " + i);
-    assert.equal(last[0], 429);
-  }
+  // Guessing is stopped.
+  let last;
+  for (let i = 0; i < 11; i++) last = await tryLogin("guess " + i);
+  assert.equal(last[0], 429);
 
   // A forgotten password is replaced with Google, and the old one stops working.
-  await click("Sign out");
-  await click("Set or reset password with Google");
+  await context.clearCookies({ name: "hpa" });
+  await page.reload();
+  await click("Forgot password");
   await heading("Reset your password");
   await page.getByLabel("New password").fill("marble window sunset lake");
   await click("Save password");
   await heading("Users & Access");
   await wait(16 * 60000);
-  assert.deepEqual(await tryLogin("boss@example.com", secret), wrong);
+  assert.deepEqual(await tryLogin(secret), wrong);
 
   // AI reading is an explicit choice in the profile, off until ticked.
   await page.goto(jobs + "/#profile");

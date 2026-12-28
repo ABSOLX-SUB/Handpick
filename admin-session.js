@@ -1,6 +1,6 @@
-// Admins open the dashboard with their email and a password. The dashboard has
-// its own short session, so the 30-day site cookie alone never opens it.
-// Google proves who may create or reset the password, and opens nothing else.
+// Opening the dashboard takes two steps. A Google sign-in as a team member makes
+// the page exist at all, then a password starts a short dashboard session.
+// A fresh Google sign-in may also create or reset that password.
 import {
   createHash,
   randomBytes,
@@ -56,7 +56,7 @@ export function installAdminSession({
   rateLimit,
   demo,
   origin,
-  isAdmin,
+  access,
   login,
   audit,
 }) {
@@ -139,55 +139,45 @@ export function installAdminSession({
       );
   }
 
-  const attempts = {
-    windowMs: 15 * minute,
-    skipSuccessfulRequests: true,
-    message: {
-      error:
-        "Too many attempts. Wait 15 minutes, or reset your password with Google.",
-    },
-  };
   app.post(
     "/api/admin/login",
-    rateLimit({ ...attempts, limit: 20 }),
-    // Counted for any email, so the limit doesn't reveal which ones are admins.
     rateLimit({
-      ...attempts,
+      windowMs: 15 * minute,
       limit: 10,
-      keyGenerator: (req) => hash(lower(req.body?.email)),
+      skipSuccessfulRequests: true,
+      keyGenerator: (req) => req.user.id,
+      message: {
+        error:
+          "Too many attempts. Wait 15 minutes, or reset your password with Google.",
+      },
     }),
     async (req, res) => {
-      const { email, password } = req.body || {};
+      const { user } = req;
+      const { password } = req.body || {};
       check(
-        typeof email === "string" &&
-          typeof password === "string" &&
-          password.length <= 128,
-        "Enter your email and password.",
+        typeof password === "string" && password.length <= 128,
+        "Enter your password.",
       );
-      const row = one(
-        `SELECT u.*,p.salt,p.key FROM admin_passwords p JOIN users u ON u.id=p.uid
-         WHERE lower(u.email)=? AND coalesce(u.suspended,0)=0`,
-        lower(email),
-      );
-      // Unknown emails take as long as known ones.
-      const key = await derive(password, row?.salt || randomBytes(16));
-      const ok = !!row && timingSafeEqual(key, row.key) && isAdmin(row);
-      if (row && !ok)
+      const row = one("SELECT * FROM admin_passwords WHERE uid=?", user.id);
+      check(row, "Create your password first.", 403);
+      if (!timingSafeEqual(await derive(password, row.salt), row.key)) {
         audit(
-          { user: row, ip: req.ip },
+          req,
           "admin.sign_in_failed",
           "user",
-          row.id,
+          user.id,
           "Wrong password",
         );
-      check(ok, "Wrong email or password.", 401);
-      login(req, res, row.id, row.name, row.email, "password");
+        check(false, "Wrong password.", 401);
+      }
+      login(req, res, user.id, user.name, user.email, "password");
       res.json({});
     },
   );
 
   app.get("/api/admin/session", (req, res) =>
     res.json({
+      ...access(req.user),
       verified: demo || !!session(req),
       canReset: mayReset(req),
       hasPassword: !!one(
