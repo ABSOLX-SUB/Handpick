@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import cookies from "cookie-parser";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright";
@@ -13,8 +14,24 @@ import {
   parseAdminEmails,
   getPlatformSettings,
 } from "./admin.js";
+import { issueSetupCode, limits } from "./admin-passkey.js";
 
-function createAdminHarness(t, envOverrides = {}) {
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+// What an admin holds after signing in and passing the passkey check.
+const cookie = "hp=main; __Host-hpa=door";
+function openDoor(run, uid, now = Date.now()) {
+  run("INSERT INTO sessions VALUES(?,?,?)", hash("main"), uid, now + 86400000);
+  run(
+    "INSERT INTO admin_sessions VALUES(?,?,?,?,?)",
+    hash("door"),
+    hash("main"),
+    uid,
+    now,
+    now,
+  );
+}
+
+function createAdminHarness(t, base = "https://youhandpick.com") {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(`
@@ -63,7 +80,6 @@ function createAdminHarness(t, envOverrides = {}) {
     ADMIN_EMAILS: "admin@youhandpick.com",
     GOOGLE_CLIENT_ID: "id",
     GOOGLE_CLIENT_SECRET: "secret",
-    ...envOverrides,
   };
 
   let nextJobId = 100;
@@ -106,8 +122,8 @@ function createAdminHarness(t, envOverrides = {}) {
     rateLimit: () => (req, res, next) => next(),
     demo: env.DEMO !== "false",
     env,
-    base: "https://youhandpick.com",
-    talent: "https://talent.youhandpick.com",
+    base,
+    talent: "",
     onepay: { configured: false },
     stripe: null,
     deliverAlert: null,
@@ -169,12 +185,19 @@ test("Admin RBAC is fail-closed in production and blocks non-admins & self-destr
   run("INSERT INTO users(id,email,name) VALUES('usr','user@example.com','Regular User')");
   const url = await listen(t, app);
 
-  // Unauthenticated -> 401
-  assert.equal((await fetch(url + "/api/admin/overview")).status, 401);
-  // Regular user -> 403
+  openDoor(run, "adm");
+
+  // To everyone else the dashboard does not exist
+  const outside = await fetch(url + "/api/admin/overview");
+  assert.equal(outside.status, 404);
+  assert.deepEqual(await outside.json(), { error: "Page not found." });
   assert.equal(
-    (await fetch(url + "/api/admin/overview", { headers: { "x-test-uid": "usr" } })).status,
-    403,
+    (
+      await fetch(url + "/api/admin/overview", {
+        headers: { "x-test-uid": "usr", cookie },
+      })
+    ).status,
+    404,
   );
   assert.equal(
     (
@@ -184,11 +207,20 @@ test("Admin RBAC is fail-closed in production and blocks non-admins & self-destr
         body: JSON.stringify({ maintenance_mode: "true" }),
       })
     ).status,
-    403,
+    404,
   );
+  // An admin's Google sign-in alone opens nothing, not even with a stolen half
+  for (const half of ["hp=main", "hp=other; __Host-hpa=door"])
+    for (const path of ["overview", "users", "export/users", "settings"]) {
+      const r = await fetch(url + "/api/admin/" + path, {
+        headers: { "x-test-uid": "adm", cookie: half },
+      });
+      assert.equal(r.status, 403);
+      assert.equal((await r.json()).code, "passkey");
+    }
   // Admin succeeds
   const ov = await fetch(url + "/api/admin/overview", {
-    headers: { "x-test-uid": "adm" },
+    headers: { "x-test-uid": "adm", cookie },
   });
   assert.equal(ov.status, 200);
   assert.equal((await ov.json()).kpis.totalUsers, 2);
@@ -198,7 +230,11 @@ test("Admin RBAC is fail-closed in production and blocks non-admins & self-destr
     (
       await fetch(url + "/api/admin/users/adm/suspend", {
         method: "POST",
-        headers: { "x-test-uid": "adm", "Content-Type": "application/json" },
+        headers: {
+          "x-test-uid": "adm",
+          cookie,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ suspended: true }),
       })
     ).status,
@@ -208,7 +244,7 @@ test("Admin RBAC is fail-closed in production and blocks non-admins & self-destr
     (
       await fetch(url + "/api/admin/users/adm", {
         method: "DELETE",
-        headers: { "x-test-uid": "adm" },
+        headers: { "x-test-uid": "adm", cookie },
       })
     ).status,
     400,
@@ -231,12 +267,14 @@ test("Admin full control plane: users, jobs, billing override, moderation, setti
   run("INSERT INTO review_flags(review,uid,reason) VALUES(5,'u1','Spam')");
   run("INSERT INTO voice_interviews(id,owner,company,name,description,interviewer,questions,active,created,expires) VALUES('vi1','u1','Acme','Backend Screen','Desc','ava','[]',1,?,?)", now, now + 86400000);
 
+  openDoor(run, "adm", now);
   const url = await listen(t, app);
   const call = (path, opts = {}) =>
     fetch(url + "/api/admin/" + path, {
       method: opts.method || (opts.body !== undefined ? "POST" : "GET"),
       headers: {
         "x-test-uid": "adm",
+        cookie,
         ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
@@ -396,7 +434,7 @@ test("Admin Dashboard UI renders cleanly in browser and enforces maintenance mod
   const pageRes = await fetch(base + "/admin/");
   assert.equal(pageRes.status, 200);
   assert.match(pageRes.headers.get("x-robots-tag") || "", /noindex/i);
-  assert.equal((await fetch(base + "/api/admin/overview")).status, 401);
+  assert.equal((await fetch(base + "/api/admin/overview")).status, 404);
 
   const executablePath = [
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -466,4 +504,171 @@ test("Admin Dashboard UI renders cleanly in browser and enforces maintenance mod
   assert.equal(await post("/stripe-events"), 400);
 
   assert.deepEqual(errors, []);
+});
+
+test("The dashboard needs a passkey, a short session and a new check for risky actions", async (t) => {
+  const base = "http://localhost:4197";
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const { app, db, run, one } = createAdminHarness(t, base);
+  const email = "admin@youhandpick.com";
+  run("INSERT INTO users(id,email,name) VALUES('adm',?,'Owner')", email);
+  run("INSERT INTO users(id,email,name) VALUES('u1','one@example.com','One')");
+  run("INSERT INTO users(id,email,name) VALUES('u2','two@example.com','Two')");
+  run("INSERT INTO sessions VALUES(?,'adm',?)", hash("main"), Date.now() * 2);
+  // The harness ends with its error handler, so put the pages before it.
+  const site = express();
+  site.get("/api/me", (req, res) =>
+    res.json({ admin: "/admin/", user: { id: "adm", email } }),
+  );
+  site.use("/admin", express.static("handpick-admin/dist"));
+  site.use(app);
+  const server = await new Promise((ok) => {
+    const s = site.listen(4197, "localhost", () => ok(s));
+  });
+  t.after(() => server.close());
+
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+  const context = await browser.newContext({
+    extraHTTPHeaders: { "x-test-uid": "adm" },
+  });
+  await context.addCookies([{ name: "hp", value: "main", url: base }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const device = await context.newCDPSession(page);
+  await device.send("WebAuthn.enable");
+  const { authenticatorId } = await device.send(
+    "WebAuthn.addVirtualAuthenticator",
+    {
+      options: {
+        protocol: "ctap2",
+        transport: "internal",
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+      },
+    },
+  );
+  const allow = (isUserVerified) =>
+    device.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified });
+  const press = (name) => page.getByRole("button", { name }).first().click();
+  const overview = () =>
+    page.getByRole("heading", { name: "Overview" }).waitFor();
+  const api = (path, body, method) =>
+    page.evaluate(
+      async ([path, body, method]) => {
+        const r = await fetch("/api/admin/" + path, {
+          method: method || (body ? "POST" : "GET"),
+          headers: { "Content-Type": "application/json" },
+          body: body && JSON.stringify(body),
+        });
+        return { status: r.status, ...(await r.json().catch(() => ({}))) };
+      },
+      [path, body, method],
+    );
+  const doorKey = async () =>
+    (await context.cookies()).find((c) => c.name === "hpa");
+
+  // A stolen Google account cannot create the first passkey without the code.
+  const code = issueSetupCode(db, email);
+  await page.goto(base + "/admin/");
+  await page.getByLabel("Setup code").fill("0".repeat(32));
+  if (process.env.SHOTS)
+    await page.screenshot({ path: process.env.SHOTS + "/admin-setup.png" });
+  await press("Create passkey");
+  await page.getByRole("alert").waitFor();
+  assert.equal(one("SELECT count(*) n FROM admin_passkeys").n, 0);
+  t.mock.timers.tick(limits.code);
+  assert.equal((await api("passkey/register-options", { code })).status, 400);
+
+  const fresh = issueSetupCode(db, email);
+  await page.getByLabel("Setup code").fill(fresh);
+  await press("Create passkey");
+  await overview();
+  assert.equal(one("SELECT count(*) n FROM admin_setup").n, 0);
+  const first = await doorKey();
+  assert.ok(first.httpOnly && first.sameSite === "Strict");
+
+  // Reading stays open after the fresh window. Risky actions ask again.
+  t.mock.timers.tick(limits.fresh);
+  assert.equal((await api("users")).status, 200);
+  assert.equal((await api("users/u1", undefined, "DELETE")).code, "passkey");
+  assert.equal((await api("export/users")).code, "passkey");
+  assert.equal(
+    (await api("settings", { maintenance_mode: "true" }, "PUT")).code,
+    "passkey",
+  );
+  assert.equal((await api("passkey/register-options", {})).code, "passkey");
+  const download = page.waitForEvent("download");
+  await press("Users & Access");
+  await press("Export CSV");
+  assert.match((await download).suggestedFilename(), /^handpick-users/);
+  // The check issued a new token and the old one stopped working.
+  if (process.env.SHOTS)
+    await page.screenshot({ path: process.env.SHOTS + "/admin-in.png" });
+  assert.notEqual((await doorKey()).value, first.value);
+  assert.equal(
+    one("SELECT 1 FROM admin_sessions WHERE hash=?", hash(first.value)),
+    undefined,
+  );
+  assert.equal((await api("users/u1", undefined, "DELETE")).status, 200);
+
+  // Nothing opens without the fingerprint or PIN, or with a replayed answer.
+  t.mock.timers.tick(limits.idle);
+  assert.equal((await api("users")).code, "passkey");
+  await allow(false);
+  await page.reload();
+  await press("Continue with passkey");
+  await page.getByRole("alert").waitFor();
+  assert.equal((await api("users")).code, "passkey");
+  await allow(true);
+  const answer = await page.evaluate(async () => {
+    const post = (path, body) =>
+      fetch("/api/admin/passkey/" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const options = await (await post("options", {})).json();
+    const made = await navigator.credentials.get({
+      publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+    });
+    const response = made.toJSON();
+    return { response, ok: (await post("verify", { response })).status };
+  });
+  assert.equal(answer.ok, 200);
+  await api("passkey/options", {});
+  assert.equal(
+    (await api("passkey/verify", { response: answer.response })).status,
+    400,
+  );
+
+  // Activity cannot stretch a session past its total limit.
+  for (let used = 0; used < limits.life; used += limits.idle - 1) {
+    await api("users");
+    t.mock.timers.tick(limits.idle - 1);
+  }
+  assert.equal((await api("users")).code, "passkey");
+
+  // A new server code revokes a lost device, and signing out ends the session.
+  await page.goto("about:blank");
+  await page.goto(base + "/admin/");
+  await press("Continue with passkey");
+  await overview();
+  assert.equal((await api("users")).status, 200);
+  issueSetupCode(db, email);
+  assert.equal((await api("users")).code, "passkey");
+  assert.equal(one("SELECT count(*) n FROM admin_passkeys").n, 0);
+  assert.ok(
+    one("SELECT count(*) n FROM admin_audit_log WHERE action='passkey.failed'")
+      .n >= 2,
+  );
+  run(
+    "INSERT INTO admin_sessions VALUES('x',?,'adm',?,?)",
+    hash("main"),
+    Date.now(),
+    Date.now(),
+  );
+  run("DELETE FROM sessions");
+  assert.equal(one("SELECT count(*) n FROM admin_sessions").n, 0);
 });

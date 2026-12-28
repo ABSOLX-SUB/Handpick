@@ -183,8 +183,8 @@ jobs:
           ADMIN_API_STATUS=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4080/api/admin/overview)
           test "$HOME_STATUS" -eq 200
           test "$TALENT_STATUS" -eq 200
-          test "$ADMIN_STATUS" -eq 200
-          test "$ADMIN_API_STATUS" -eq 401
+          test "$ADMIN_STATUS" -eq 404
+          test "$ADMIN_API_STATUS" -eq 404
 
           docker exec "$CID" npm run backup
           echo "Docker production smoke test PASSED."

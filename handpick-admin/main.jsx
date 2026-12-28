@@ -8,6 +8,7 @@ import {
   Database,
   ExternalLink,
   Flag,
+  KeyRound,
   HardDriveDownload,
   LayoutDashboard,
   LogOut,
@@ -30,7 +31,9 @@ import {
   OperationsPanel,
   OrdersPanel,
   UsersPanel,
+  addPasskey,
   adminApi,
+  confirmPasskey,
   fmtBytes,
   fmtDate,
 } from "./admin-panels.jsx";
@@ -304,8 +307,76 @@ function OverviewPanel({ notify, onNavigate }) {
   );
 }
 
+function PasskeyGate({ registered, onDone, onSignOut }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await (registered ? confirmPasskey() : addPasskey(code.trim()));
+      await onDone();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="gate-wrap">
+      <form className="gate-box" onSubmit={submit}>
+        <div className="gate-brand">
+          <span className="gate-mark">
+            <ShieldCheck size={18} />
+          </span>
+          Handpick Admin
+        </div>
+        <h1>{registered ? "Confirm it's you" : "Set up your passkey"}</h1>
+        <p>
+          {registered
+            ? "Use your fingerprint, face or device PIN to open the dashboard."
+            : "Enter the one-time setup code from the server. Your device will then ask for your fingerprint, face or PIN."}
+        </p>
+        {!registered && (
+          <input
+            className="input"
+            aria-label="Setup code"
+            placeholder="Setup code"
+            autoComplete="off"
+            spellCheck="false"
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            style={{ width: "100%", marginBottom: 14 }}
+          />
+        )}
+        {error && (
+          <div
+            className="banner danger"
+            role="alert"
+            style={{ marginBottom: 14 }}
+          >
+            <span>{error}</span>
+          </div>
+        )}
+        <div className="gate-actions">
+          <button className="btn dark full" disabled={busy}>
+            <KeyRound size={15} />{" "}
+            {registered ? "Continue with passkey" : "Create passkey"}
+          </button>
+          <button type="button" className="btn full" onClick={onSignOut}>
+            Sign out
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function AdminApp() {
   const [me, setMe] = useState(null);
+  const [passkey, setPasskey] = useState(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState(routeFromHash);
   const [compact, setCompact] = useState(false);
@@ -330,8 +401,10 @@ function AdminApp() {
     try {
       const res = await fetch("/api/me", { credentials: "same-origin" });
       const data = await res.json();
+      const status = data.admin ? await adminApi("passkey") : null;
+      setPasskey(status);
       setMe(data);
-      if (data.admin) {
+      if (status?.verified) {
         adminApi("overview")
           .then((ov) => setFlagCount(ov?.kpis?.flaggedReviews || 0))
           .catch(() => {});
@@ -363,6 +436,7 @@ function AdminApp() {
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
+    if (!me.demo) return location.assign(site.talent);
     await refreshSession();
   }
 
@@ -475,6 +549,15 @@ function AdminApp() {
     );
   }
 
+  if (!passkey?.verified)
+    return (
+      <PasskeyGate
+        registered={!!passkey?.registered}
+        onDone={refreshSession}
+        onSignOut={signOut}
+      />
+    );
+
   const currentNav = NAV_ITEMS.find((n) => n.id === tab) || NAV_ITEMS[0];
 
   function renderNav(iconsOnly) {
@@ -518,6 +601,22 @@ function AdminApp() {
             <ExternalLink size={16} />
             {!iconsOnly && <span>Handpick Talent</span>}
           </a>
+          {!me.demo && (
+            <button
+              type="button"
+              className="adm-nav-btn"
+              title="Add a passkey on another device"
+              onClick={() =>
+                addPasskey().then(
+                  () => notify("Backup passkey added"),
+                  (e) => notify(e.message, true),
+                )
+              }
+            >
+              <KeyRound size={16} />
+              {!iconsOnly && <span>Add backup passkey</span>}
+            </button>
+          )}
           <button
             type="button"
             className="adm-nav-btn"

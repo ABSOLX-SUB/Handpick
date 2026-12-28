@@ -117,7 +117,7 @@ export default function Workspace({
             </a>
           )}
           {c.info.admin && (
-            <a href="/admin/" title="Platform admin">
+            <a href={c.info.admin} title="Platform admin">
               <ShieldCheck size={19} />
               {!iconsOnly && "Platform admin"}
             </a>

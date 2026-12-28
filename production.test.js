@@ -579,6 +579,7 @@ test("Each site has its own address with one sign-in", async (t) => {
     STRIPE_SECRET_KEY: "",
     STRIPE_WEBHOOK_SECRET: "",
     FAKE_GOOGLE: "boss",
+    ADMIN_EMAILS: "boss@example.com",
   });
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
@@ -610,6 +611,23 @@ test("Each site has its own address with one sign-in", async (t) => {
     assert.equal(page.url(), jobs + "/#job?ref=" + "0".repeat(24));
   }
 
+  // Strangers get the same answer for the admin page as for any wrong address.
+  const visitor = await context.newPage();
+  const visit = async (address) => {
+    const r = await visitor.goto(address);
+    return [r.status(), await r.text()];
+  };
+  const missing = await visit(talent + "/nothing-here");
+  assert.equal(missing[0], 404);
+  for (const site of [jobs, talent]) {
+    for (const path of ["/admin", "/admin/", "/admin/index.html"])
+      assert.deepEqual(await visit(site + path), missing);
+    assert.deepEqual(
+      await visit(site + "/api/admin/overview"),
+      await visit(site + "/api/nothing-here"),
+    );
+  }
+
   // A sign-in on Talent also covers the job site, where the plan is chosen.
   // The older cookie for one address only must not win over the new one.
   await context.addCookies([{ name: "hp", value: "old", url: talent }]);
@@ -632,6 +650,16 @@ test("Each site has its own address with one sign-in", async (t) => {
     .locator("a[href*='#account'], a[href*='#terms'], a[href*='#privacy']")
     .evaluateAll((all) => all.map((a) => a.href));
   assert.ok(links.length >= 3 && links.every((a) => a.startsWith(jobs + "/#")));
+
+  // The admin finds the dashboard on one address, still locked by a passkey.
+  assert.deepEqual(await visit(jobs + "/admin/"), missing);
+  assert.equal((await visit(talent + "/api/admin/users"))[0], 403);
+  await page.goto(jobs + "/#account");
+  await page.getByRole("link", { name: "Admin console" }).click();
+  await page.waitForURL(talent + "/admin/");
+  await page.getByLabel("Setup code").fill("wrong");
+  await click("Create passkey");
+  await page.getByRole("alert").waitFor();
 
   // AI reading is an explicit choice in the profile, off until ticked.
   await page.goto(jobs + "/#profile");

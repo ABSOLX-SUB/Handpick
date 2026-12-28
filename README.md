@@ -142,6 +142,15 @@ To give each site its own address, set DOMAIN=youhandpick.com (job seekers) and 
 
 Run a single app container. SQLite, rate limits, imports and AI allowances live in that process. The GitHub workflow in .github/workflows/ci.yml builds and tests every pull request.
 
+## Admin dashboard security
+
+- `/admin` and `/api/admin` answer "not found" to everyone except a signed-in account in `ADMIN_EMAILS`. With separate addresses, they exist only on the Talent one. Admins open the dashboard from the **Admin console** link on their account page.
+- Google sign-in is not enough. The dashboard also needs a passkey, which is a fingerprint, face or device PIN.
+- An admin session ends after 15 minutes idle or 8 hours in total. Changing access, deleting, exporting, downloading backups and changing settings need a passkey check from the last 5 minutes.
+- Create the first passkey with a one-time code from the server: `docker compose exec app npm run admin:setup`. The code works once, for 30 minutes. With several admins, add `-- name@example.com`.
+- Lost device: run the same command. It revokes that admin's passkeys and sessions.
+- Passkey checks and failures are in the audit log.
+
 ## Before public launch
 
 The frontend uses React and Vite. Express serves the static build and API. SQLite with FTS5 provides indexed keyword and prefix searches with pagination. Jobs, candidate data, uploaded PDFs up to 5 MB and orders live in the local database. The current setup targets a single host and has not been tested with a large production candidate pool.

@@ -332,6 +332,12 @@ app.use(
   }),
   cookies(),
 );
+const sessionUser = (req) =>
+  one(
+    "SELECT users.* FROM sessions JOIN users ON uid=users.id WHERE hash=? AND expires>? AND coalesce(users.suspended,0)=0",
+    hash(req.cookies.hp || ""),
+    Date.now(),
+  );
 app.get("/healthz", (req, res) => {
   one("SELECT 1");
   res.json({ ok: true });
@@ -355,11 +361,7 @@ app.use(
         "Invalid request origin",
         403,
       );
-    req.user = one(
-      "SELECT users.* FROM sessions JOIN users ON uid=users.id WHERE hash=? AND expires>? AND coalesce(users.suspended,0)=0",
-      hash(req.cookies.hp || ""),
-      Date.now(),
-    );
+    req.user = sessionUser(req);
     if (
       req.method !== "GET" &&
       !req.path.startsWith("/admin") &&
@@ -454,7 +456,7 @@ app.get("/api/me", async (req, res) => {
   const info = {
     demo,
     google,
-    admin: isAdminUser(u, env, demo),
+    admin: isAdminUser(u, env, demo) && tools + "/admin/",
     announcement: liveSettings.announcement_banner || "",
     maintenanceMode: liveSettings.maintenanceMode,
     ai: !!env.OPENAI_API_KEY && liveSettings.aiWritingEnabled,
@@ -1562,7 +1564,7 @@ installReviews({
   ...services,
   reviewsEnabled: () => getPlatformSettings(db, env).reviewsEnabled,
 });
-installAdmin({
+const adminPages = installAdmin({
   ...services,
   env,
   base,
@@ -1577,6 +1579,12 @@ installAdmin({
   createBackup,
   aiReviewActive: effectiveAiReview,
 });
+const notFound = (req, res) =>
+  res
+    .status(404)
+    .send(
+      '<!doctype html><html lang="en"><meta charset="utf-8"><title>Page not found</title><h1>Page not found</h1><p><a href="/">Go to Handpick</a></p></html>',
+    );
 app.use("/api", (req, res) =>
   res.status(404).json({ error: "Page not found." }),
 );
@@ -1615,6 +1623,12 @@ if (talent) {
       );
   });
 }
+app.use("/admin", (req, res, next) => {
+  req.user = sessionUser(req);
+  // The local demo keeps its sign-in button.
+  if (demo || adminPages.visible(req)) next();
+  else notFound(req, res);
+});
 app.get(["/admin", "/admin/", "/admin/index.html"], (req, res) => {
   const htmlPath = "handpick-admin/dist/index.html";
   if (!existsSync(htmlPath))
@@ -1642,13 +1656,7 @@ app.get(["/admin", "/admin/", "/admin/index.html"], (req, res) => {
 app.use("/admin", express.static("handpick-admin/dist", files));
 app.use("/talent", express.static("handpick-talent/dist", files));
 app.use(express.static("dist", files));
-app.use((req, res) =>
-  res
-    .status(404)
-    .send(
-      '<!doctype html><html lang="en"><meta charset="utf-8"><title>Page not found</title><h1>Page not found</h1><p><a href="/">Go to Handpick</a></p></html>',
-    ),
-);
+app.use(notFound);
 app.use((err, req, res, next) => {
   // Error messages can quote user input, so log the location only.
   if (!err.http && !(err.status < 500))

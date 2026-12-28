@@ -2090,7 +2090,7 @@ function Account({ c, instant }) {
         </div>
         <div className="row" style={{ gap: "10px" }}>
           {info.admin && (
-            <a className="btn" href="/admin/">
+            <a className="btn" href={info.admin}>
               Admin console
             </a>
           )}

@@ -77,11 +77,8 @@ export function sanitizeName(name, email) {
 }
 
 function redirectError(target, code) {
-  const base = normalizeReturn(
-    target === "/admin/" ? "admin" : target === "/talent/" ? "talent" : "",
-  );
-  if (base === "/admin/")
-    return "/admin/?error=" + encodeURIComponent(code);
+  // The admin page is hidden until sign-in works, so errors go to the home page.
+  const base = normalizeReturn(target === "/talent/" ? "talent" : "");
   return base === "/talent/"
     ? "/talent/?error=" + encodeURIComponent(code) + "#signin"
     : "/?error=" + encodeURIComponent(code);

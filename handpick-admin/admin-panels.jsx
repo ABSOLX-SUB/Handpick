@@ -25,6 +25,71 @@ import {
   X,
 } from "lucide-react";
 
+const supported = () =>
+  !!window.PublicKeyCredential?.parseRequestOptionsFromJSON &&
+  !!window.PublicKeyCredential?.parseCreationOptionsFromJSON;
+const needsBrowser =
+  "This browser doesn't support passkeys. Use an up-to-date Chrome, Edge, Safari or Firefox.";
+const cancelled = "The passkey check was cancelled or timed out.";
+
+let checking = null;
+// Several requests can need the check at once. Ask only once.
+export function confirmPasskey() {
+  checking ||= (async () => {
+    if (!supported()) throw new Error(needsBrowser);
+    const options = await adminApi("passkey/options", { body: {} });
+    const answer = await navigator.credentials
+      .get({
+        publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+      })
+      .catch(() => null);
+    if (!answer) throw new Error(cancelled);
+    await adminApi("passkey/verify", { body: { response: answer.toJSON() } });
+  })().finally(() => {
+    checking = null;
+  });
+  return checking;
+}
+
+export async function addPasskey(code) {
+  if (!supported()) throw new Error(needsBrowser);
+  const options = await adminApi("passkey/register-options", {
+    body: { code },
+  });
+  const made = await navigator.credentials
+    .create({
+      publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
+    })
+    .catch((e) => {
+      if (e.name === "InvalidStateError")
+        throw new Error("This device already has a passkey for Handpick Admin.");
+      return null;
+    });
+  if (!made) throw new Error(cancelled);
+  await adminApi("passkey/register", {
+    body: { code, response: made.toJSON() },
+  });
+}
+
+function DownloadButton({ path, notify, children }) {
+  return (
+    <button
+      type="button"
+      className="btn sm"
+      onClick={async () => {
+        try {
+          await adminApi("passkey/fresh", { body: {} });
+          location.assign("/api/admin/" + path);
+        } catch (e) {
+          notify(e.message, true);
+        }
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
 export async function adminApi(path, opts = {}) {
   const method = opts.method || (opts.body !== undefined ? "POST" : "GET");
   const res = await fetch("/api/admin/" + path, {
@@ -40,6 +105,10 @@ export async function adminApi(path, opts = {}) {
     data = text ? JSON.parse(text) : {};
   } catch {
     data = { error: text || "Request failed" };
+  }
+  if (data.code === "passkey" && !opts.retried) {
+    await confirmPasskey();
+    return adminApi(path, { ...opts, retried: true });
   }
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
@@ -331,9 +400,9 @@ export function UsersPanel({ notify, currentUserId }) {
               </div>
             </div>
             <div className="toolbar-group">
-              <a className="btn sm" href="/api/admin/export/users">
+              <DownloadButton path="export/users" notify={notify}>
                 <Download size={14} /> Export CSV
-              </a>
+              </DownloadButton>
               <button className="btn sm" type="button" onClick={() => load(offset)}>
                 <RefreshCw size={14} /> Refresh
               </button>
@@ -946,9 +1015,9 @@ export function JobsPanel({ notify }) {
               </select>
             </div>
             <div className="toolbar-group">
-              <a className="btn sm" href="/api/admin/export/jobs">
+              <DownloadButton path="export/jobs" notify={notify}>
                 <Download size={14} /> Export CSV
-              </a>
+              </DownloadButton>
               <button
                 type="button"
                 className="btn primary sm"
@@ -1357,9 +1426,9 @@ export function OrdersPanel({ notify }) {
               </select>
             </div>
             <div className="toolbar-group">
-              <a className="btn sm" href="/api/admin/export/orders">
+              <DownloadButton path="export/orders" notify={notify}>
                 <Download size={14} /> Export CSV
-              </a>
+              </DownloadButton>
               <button className="btn sm" onClick={load}>
                 <RefreshCw size={14} /> Refresh
               </button>
@@ -2104,12 +2173,9 @@ export function OperationsPanel({ notify }) {
                       </td>
                       <td className="num">{fmtBytes(b.size)}</td>
                       <td style={{ textAlign: "right" }}>
-                        <a
-                          className="btn sm"
-                          href={`/api/admin/operations/backups/${encodeURIComponent(b.name)}`}
-                        >
+                        <DownloadButton path={`operations/backups/${encodeURIComponent(b.name)}`} notify={notify}>
                           <Download size={13} /> .sqlite
-                        </a>
+                        </DownloadButton>
                       </td>
                     </tr>
                   ))}
@@ -2509,9 +2575,9 @@ export function AuditPanel({ notify }) {
             </select>
           </div>
           <div className="toolbar-group">
-            <a className="btn sm" href="/api/admin/export/audit">
+            <DownloadButton path="export/audit" notify={notify}>
               <Download size={14} /> Export CSV
-            </a>
+            </DownloadButton>
             <button className="btn sm" onClick={() => load(offset)}>
               <RefreshCw size={14} /> Refresh
             </button>
