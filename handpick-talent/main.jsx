@@ -185,6 +185,7 @@ function TalentApp() {
             demo={info.demo}
             trial={info.trialDays}
             trialLength={info.trialLength}
+            plans={info.plans}
           />
           {route === "signin" &&
             (error ? (

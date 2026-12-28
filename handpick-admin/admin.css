@@ -146,6 +146,18 @@ code {
   gap: 10px;
 }
 
+.gate-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.gate-box .banner {
+  margin-bottom: 4px;
+}
+
 /* App Shell */
 .adm-layout {
   min-height: 100vh;
@@ -684,6 +696,53 @@ table.data tbody tr:hover {
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+
+.team,
+.pricing {
+  max-width: 720px;
+}
+
+.plan-row {
+  display: grid;
+  grid-template-columns: 110px repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px;
+  margin: 0;
+  padding: 0 0 18px;
+  border: 0;
+}
+
+.plan-row legend {
+  float: left;
+  padding: 0;
+  line-height: 36px;
+  font-weight: 620;
+}
+
+.plan-row .input {
+  font-variant-numeric: tabular-nums;
+}
+
+.team .btn {
+  margin-top: 14px;
+}
+
+.team p,
+.pricing p {
+  max-width: 65ch;
+  margin: 6px 0 0;
+}
+
+@media (max-width: 560px) {
+  .plan-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .plan-row legend {
+    grid-column: 1 / -1;
+    line-height: 1.4;
+  }
 }
 
 .field.full {

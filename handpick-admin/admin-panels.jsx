@@ -25,14 +25,40 @@ import {
   X,
 } from "lucide-react";
 
+let ask = null;
+export const onSignInNeeded = (open) => {
+  ask = open;
+};
+
+function DownloadButton({ path, notify, children }) {
+  return (
+    <button
+      type="button"
+      className="btn sm"
+      onClick={async () => {
+        try {
+          await adminApi("session/fresh", { body: {} });
+          location.assign("/api/admin/" + path);
+        } catch (e) {
+          notify(e.message, true);
+        }
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
 export async function adminApi(path, opts = {}) {
   const method = opts.method || (opts.body !== undefined ? "POST" : "GET");
   const res = await fetch("/api/admin/" + path, {
     method,
     credentials: "same-origin",
-    headers:
-      opts.body !== undefined ? { "Content-Type": "application/json" } : {},
-    ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+    // The server refuses changes without a JSON body, deletes included.
+    ...(method !== "GET" && {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(opts.body ?? {}),
+    }),
   });
   const text = await res.text();
   let data = {};
@@ -41,6 +67,7 @@ export async function adminApi(path, opts = {}) {
   } catch {
     data = { error: text || "Request failed" };
   }
+  if (data.code === "signin") ask?.(true);
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
@@ -117,6 +144,7 @@ export function ConfirmDialog({
 }) {
   const ref = useRef(null);
   const [typed, setTyped] = useState("");
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -124,6 +152,7 @@ export function ConfirmDialog({
     if (!el) return;
     if (open) {
       setTyped("");
+      setError("");
       if (!el.open) el.showModal();
     } else if (el.open) {
       el.close();
@@ -160,6 +189,11 @@ export function ConfirmDialog({
           />
         </div>
       )}
+      {error && (
+        <div className="banner danger" role="alert" style={{ marginBottom: 14 }}>
+          <span>{error}</span>
+        </div>
+      )}
       <div className="toolbar-group" style={{ justifyContent: "flex-end" }}>
         <button className="btn" type="button" disabled={busy} onClick={onCancel}>
           Cancel
@@ -173,6 +207,8 @@ export function ConfirmDialog({
             try {
               await onConfirm();
               onCancel();
+            } catch (e) {
+              setError(e.message);
             } finally {
               setBusy(false);
             }
@@ -209,7 +245,7 @@ function TableSkeleton({ cols = 5, rows = 6 }) {
 // ============================================================================
 // 1. USERS & ACCESS CONTROL PANEL
 // ============================================================================
-export function UsersPanel({ notify, currentUserId }) {
+export function UsersPanel({ notify, currentUserId, owner }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
   const [offset, setOffset] = useState(0);
@@ -331,9 +367,11 @@ export function UsersPanel({ notify, currentUserId }) {
               </div>
             </div>
             <div className="toolbar-group">
-              <a className="btn sm" href="/api/admin/export/users">
+              {owner && (
+              <DownloadButton path="export/users" notify={notify}>
                 <Download size={14} /> Export CSV
-              </a>
+              </DownloadButton>
+              )}
               <button className="btn sm" type="button" onClick={() => load(offset)}>
                 <RefreshCw size={14} /> Refresh
               </button>
@@ -507,6 +545,7 @@ export function UsersPanel({ notify, currentUserId }) {
               </div>
             </div>
 
+            {owner && (
             <div className="drawer-section">
               <h3>Employer Profile &amp; Pro Entitlements</h3>
               <div className="form-grid">
@@ -641,44 +680,48 @@ export function UsersPanel({ notify, currentUserId }) {
                 </button>
               </div>
             </div>
+            )}
 
+            {(owner || !detail.user.isAdmin) && (
             <div className="drawer-section">
               <h3>Profile Visibility, Consent &amp; Sessions</h3>
               <div className="row-actions">
-                <button
-                  type="button"
-                  className="btn sm"
-                  disabled={busy}
-                  onClick={() =>
-                    act(
-                      () =>
-                        adminApi(`users/${encodeURIComponent(detail.user.id)}/profile`, {
-                          body: { visible: !detail.user.visible },
-                        }),
-                      detail.user.visible
-                        ? "Hidden from talent directory"
-                        : "Made discoverable in talent directory",
-                    )
-                  }
-                >
-                  {detail.user.visible ? "Hide from directory" : "Show in directory"}
-                </button>
-                <button
-                  type="button"
-                  className="btn sm"
-                  disabled={busy}
-                  onClick={() =>
-                    act(
-                      () =>
-                        adminApi(`users/${encodeURIComponent(detail.user.id)}/profile`, {
-                          body: { aiConsent: !detail.user.aiConsent },
-                        }),
-                      detail.user.aiConsent ? "Cleared AI consent" : "Enabled AI consent",
-                    )
-                  }
-                >
-                  {detail.user.aiConsent ? "Revoke AI consent" : "Grant AI consent"}
-                </button>
+                {Boolean(detail.user.visible) && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={busy}
+                    onClick={() =>
+                      act(
+                        () =>
+                          adminApi(`users/${encodeURIComponent(detail.user.id)}/profile`, {
+                            body: { visible: false },
+                          }),
+                        "Hidden from talent directory",
+                      )
+                    }
+                  >
+                    Hide from directory
+                  </button>
+                )}
+                {Boolean(detail.user.aiConsent) && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={busy}
+                    onClick={() =>
+                      act(
+                        () =>
+                          adminApi(`users/${encodeURIComponent(detail.user.id)}/profile`, {
+                            body: { aiConsent: false },
+                          }),
+                        "Cleared AI consent",
+                      )
+                    }
+                  >
+                    Revoke AI consent
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn sm"
@@ -698,6 +741,7 @@ export function UsersPanel({ notify, currentUserId }) {
                 </button>
               </div>
             </div>
+            )}
 
             <div className="drawer-section">
               <h3>Connected Integrations</h3>
@@ -713,7 +757,8 @@ export function UsersPanel({ notify, currentUserId }) {
               </div>
             </div>
 
-            {detail.user.id !== currentUserId && (
+            {detail.user.id !== currentUserId &&
+              (owner || !detail.user.isAdmin) && (
               <div className="drawer-section">
                 <h3>Account Suspension &amp; Removal</h3>
                 <div className="field">
@@ -761,6 +806,7 @@ export function UsersPanel({ notify, currentUserId }) {
                       <Ban size={14} /> Suspend account
                     </button>
                   )}
+                  {owner && (
                   <button
                     type="button"
                     className="btn primary sm"
@@ -786,6 +832,7 @@ export function UsersPanel({ notify, currentUserId }) {
                   >
                     <Trash2 size={14} /> Delete account
                   </button>
+                  )}
                 </div>
               </div>
             )}
@@ -805,7 +852,7 @@ export function UsersPanel({ notify, currentUserId }) {
 // ============================================================================
 // 2. JOBS CONTROL PANEL (DIRECT + IMPORTED)
 // ============================================================================
-export function JobsPanel({ notify }) {
+export function JobsPanel({ notify, owner }) {
   const [q, setQ] = useState("");
   const [source, setSource] = useState("all");
   const [status, setStatus] = useState("all");
@@ -944,9 +991,11 @@ export function JobsPanel({ notify }) {
               </select>
             </div>
             <div className="toolbar-group">
-              <a className="btn sm" href="/api/admin/export/jobs">
+              {owner && (
+              <DownloadButton path="export/jobs" notify={notify}>
                 <Download size={14} /> Export CSV
-              </a>
+              </DownloadButton>
+              )}
               <button
                 type="button"
                 className="btn primary sm"
@@ -1355,9 +1404,9 @@ export function OrdersPanel({ notify }) {
               </select>
             </div>
             <div className="toolbar-group">
-              <a className="btn sm" href="/api/admin/export/orders">
+              <DownloadButton path="export/orders" notify={notify}>
                 <Download size={14} /> Export CSV
-              </a>
+              </DownloadButton>
               <button className="btn sm" onClick={load}>
                 <RefreshCw size={14} /> Refresh
               </button>
@@ -2102,12 +2151,9 @@ export function OperationsPanel({ notify }) {
                       </td>
                       <td className="num">{fmtBytes(b.size)}</td>
                       <td style={{ textAlign: "right" }}>
-                        <a
-                          className="btn sm"
-                          href={`/api/admin/operations/backups/${encodeURIComponent(b.name)}`}
-                        >
+                        <DownloadButton path={`operations/backups/${encodeURIComponent(b.name)}`} notify={notify}>
                           <Download size={13} /> .sqlite
-                        </a>
+                        </DownloadButton>
                       </td>
                     </tr>
                   ))}
@@ -2198,6 +2244,304 @@ export function OperationsPanel({ notify }) {
 // ============================================================================
 // 6. PLATFORM CONTROLS & INTEGRATION HEALTH PANEL
 // ============================================================================
+export function PricingPanel({ notify }) {
+  const [plans, setPlans] = useState(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const show = (settings) =>
+    setPlans(
+      settings.plans.map((plan) => ({
+        ...plan,
+        monthlyUSD: String(plan.monthlyUSD),
+        jobs: plan.jobs === null ? "" : String(plan.jobs),
+      })),
+    );
+
+  useEffect(() => {
+    adminApi("settings")
+      .then((res) => show(res.settings))
+      .catch((e) => notify(e.message, true));
+  }, []);
+
+  const change = (id, field) => (e) =>
+    setPlans(
+      plans.map((plan) =>
+        plan.id === id ? { ...plan, [field]: e.target.value } : plan,
+      ),
+    );
+
+  async function save(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const res = await adminApi("settings", {
+        method: "PUT",
+        body: {
+          recruiter_plans: plans.map(({ monthlyUSD, jobs }) => ({
+            monthlyUSD: Number(monthlyUSD),
+            jobs: jobs.trim() ? Number(jobs) : null,
+          })),
+        },
+      });
+      show(res.settings);
+      notify("Prices updated. New customers pay these from now on.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!plans)
+    return (
+      <div className="panel">
+        <TableSkeleton cols={3} rows={3} />
+      </div>
+    );
+
+  return (
+    <form className="panel pricing" onSubmit={save}>
+      <div className="panel-head">
+        <h2>Recruiter plans</h2>
+        <button type="submit" className="btn primary sm" disabled={saving}>
+          <Save size={14} /> {saving ? "Saving…" : "Save prices"}
+        </button>
+      </div>
+      <div className="panel-body">
+        {plans.map((plan) => (
+          <fieldset className="plan-row" key={plan.id}>
+            <legend>{plan.name}</legend>
+            <div className="field">
+              <label htmlFor={plan.id + "-price"}>Price per month (USD)</label>
+              <input
+                id={plan.id + "-price"}
+                className="input"
+                type="number"
+                inputMode="numeric"
+                min="1"
+                max="10000"
+                step="1"
+                required
+                value={plan.monthlyUSD}
+                onChange={change(plan.id, "monthlyUSD")}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={plan.id + "-jobs"}>Active jobs allowed</label>
+              <input
+                id={plan.id + "-jobs"}
+                className="input"
+                type="number"
+                inputMode="numeric"
+                min="1"
+                max="1000"
+                step="1"
+                placeholder="Unlimited"
+                value={plan.jobs}
+                onChange={change(plan.id, "jobs")}
+              />
+            </div>
+          </fieldset>
+        ))}
+        {error && (
+          <div className="banner danger" role="alert">
+            <span>{error}</span>
+          </div>
+        )}
+        <p className="cell-sub">
+          Leave active jobs empty for unlimited. Changes apply to new purchases.
+          Current customers keep the plan they paid for until it ends.
+        </p>
+      </div>
+    </form>
+  );
+}
+
+const roles = {
+  support: [
+    "Support",
+    "Can view user accounts, suspend them, sign them out and hide profiles.",
+  ],
+  moderator: ["Moderator", "Can manage jobs, reviews and reported content."],
+};
+
+export function TeamPanel({ notify }) {
+  const [team, setTeam] = useState(null);
+  const [role, setRole] = useState("support");
+  const [busy, setBusy] = useState(false);
+  const [confirmState, setConfirmState] = useState(null);
+
+  useEffect(() => {
+    adminApi("team")
+      .then(setTeam)
+      .catch((e) => notify(e.message, true));
+  }, []);
+
+  async function save(email, next) {
+    setBusy(true);
+    try {
+      setTeam(
+        await adminApi("team", { method: "PUT", body: { email, role: next } }),
+      );
+      notify(email + " is now " + roles[next][0]);
+      return true;
+    } catch (e) {
+      notify(e.message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!team)
+    return (
+      <div className="panel">
+        <TableSkeleton cols={3} rows={3} />
+      </div>
+    );
+
+  return (
+    <>
+      <form
+        className="panel team"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          if (await save(form.elements.email.value.trim(), role)) form.reset();
+        }}
+      >
+        <div className="panel-head">
+          <h2>Add a team member</h2>
+        </div>
+        <div className="panel-body">
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="team-email">Google account email</label>
+              <input
+                id="team-email"
+                name="email"
+                type="email"
+                className="input"
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="team-role">Role</label>
+              <select
+                id="team-role"
+                className="select"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+              >
+                {Object.entries(roles).map(([id, [name]]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="cell-sub">
+            {roles[role][1]} They sign in to Handpick with this Google account,
+            then open Admin console from their account page.
+          </p>
+          <button type="submit" className="btn primary sm" disabled={busy}>
+            Add team member
+          </button>
+        </div>
+      </form>
+      <div className="panel">
+        <div className="panel-head">
+          <h2>Who can open this dashboard</h2>
+        </div>
+        <div className="table-wrap">
+          <table className="data">
+            <thead>
+              <tr>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Added</th>
+                <th aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {team.owners.map((email) => (
+                <tr key={email}>
+                  <td>{email}</td>
+                  <td>Owner</td>
+                  <td>
+                    <span className="cell-sub">Set on the server</span>
+                  </td>
+                  <td />
+                </tr>
+              ))}
+              {team.staff.map((person) => (
+                <tr key={person.email}>
+                  <td>{person.email}</td>
+                  <td>
+                    <select
+                      className="select"
+                      aria-label={"Role of " + person.email}
+                      disabled={busy}
+                      value={person.role}
+                      onChange={(e) => save(person.email, e.target.value)}
+                    >
+                      {Object.entries(roles).map(([id, [name]]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <span className="cell-sub">
+                      {fmtDate(person.created)} by {person.added_by}
+                    </span>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn danger sm"
+                      disabled={busy}
+                      onClick={() =>
+                        setConfirmState({
+                          title: "Remove from the team?",
+                          message:
+                            person.email +
+                            " loses access to this dashboard immediately. Their Handpick account stays.",
+                          confirmLabel: "Remove",
+                          danger: true,
+                          onConfirm: async () => {
+                            setTeam(
+                              await adminApi(
+                                "team/" + encodeURIComponent(person.email),
+                                { method: "DELETE" },
+                              ),
+                            );
+                            notify(person.email + " was removed");
+                          },
+                        })
+                      }
+                    >
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        {...(confirmState || {})}
+        onCancel={() => setConfirmState(null)}
+      />
+    </>
+  );
+}
+
 export function ControlsPanel({ notify }) {
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
@@ -2507,9 +2851,9 @@ export function AuditPanel({ notify }) {
             </select>
           </div>
           <div className="toolbar-group">
-            <a className="btn sm" href="/api/admin/export/audit">
+            <DownloadButton path="export/audit" notify={notify}>
               <Download size={14} /> Export CSV
-            </a>
+            </DownloadButton>
             <button className="btn sm" onClick={() => load(offset)}>
               <RefreshCw size={14} /> Refresh
             </button>

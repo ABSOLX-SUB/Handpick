@@ -1,3 +1,4 @@
+import { grantMonth } from "./recruiter-plans.js";
 import { createHash, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,7 +7,6 @@ import express from "express";
 const DEFAULT_API_BASE = "https://api.onepay.lk/v3";
 const PLACEHOLDER_RE =
   /^(?:your[_-]|replace[_-]|changeme|example|placeholder|<.+>)/i;
-const PLAN_DURATION_MS = 30 * 86400000;
 
 function isUsable(value) {
   if (typeof value !== "string") return false;
@@ -162,6 +162,13 @@ export function installOnePay({
     );
     CREATE INDEX IF NOT EXISTS payment_orders_uid ON payment_orders(uid, created DESC);
   `);
+  const columns = db.prepare("PRAGMA table_info(payment_orders)").all();
+  for (const [name, type] of [
+    ["tier", "TEXT"],
+    ["jobs", "INTEGER"],
+  ])
+    if (!columns.some((c) => c.name === name))
+      db.exec(`ALTER TABLE payment_orders ADD COLUMN ${name} ${type}`);
 
   const config = onepayConfig(env);
 
@@ -190,6 +197,7 @@ export function installOnePay({
   async function createCheckout({
     user,
     plan,
+    tier,
     amountUSD,
     downloadId = null,
     phone = "",
@@ -217,7 +225,7 @@ export function installOnePay({
       Date.now() - 86400000,
     );
     run(
-      "INSERT INTO payment_orders(id,uid,provider,plan,download_id,amount_usd,amount,currency,status,created) VALUES(?,?,'onepay',?,?,?,?,?,'pending',?)",
+      "INSERT INTO payment_orders(id,uid,provider,plan,download_id,amount_usd,amount,currency,status,created,tier,jobs) VALUES(?,?,'onepay',?,?,?,?,?,'pending',?,?,?)",
       orderId,
       user.id,
       plan,
@@ -226,6 +234,8 @@ export function installOnePay({
       amount,
       config.currency,
       Date.now(),
+      tier?.id ?? null,
+      tier?.jobs ?? null,
     );
 
     try {
@@ -301,14 +311,11 @@ export function installOnePay({
         current.id,
       );
       if (current.plan === "pro") {
-        const user = one("SELECT until FROM users WHERE id=?", current.uid);
-        const startFrom = Math.max(now, user?.until || 0);
-        run("INSERT OR IGNORE INTO trials VALUES(?,0)", current.uid);
-        run(
-          "UPDATE users SET until=? WHERE id=?",
-          startFrom + PLAN_DURATION_MS,
-          current.uid,
-        );
+        grantMonth({ one, run }, current.uid, {
+          tier: current.tier,
+          jobs: current.jobs,
+          usd: current.amount_usd,
+        });
       } else if (current.download_id) {
         run(
           "UPDATE downloads SET paid=1 WHERE id=? AND uid=?",

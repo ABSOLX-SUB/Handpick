@@ -8,7 +8,7 @@ import {
   noticeVersion,
 } from "./job-offers.js";
 import { validateCareer } from "./career.js";
-import { recruiterRate } from "./recruiter-pricing.js";
+import { grantMonth, isUpgrade, setPlan } from "./recruiter-plans.js";
 import { askAI } from "./ai.js";
 import { configProblems, trialLength } from "./config.js";
 import { aiReview } from "./cv-reader.js";
@@ -165,6 +165,10 @@ for (const [table, columns] of Object.entries({
     trialed: "INTEGER",
     checkout: "TEXT",
     aiConsent: "INTEGER",
+    // The paid plan. Both stay empty for trials, which have no job limit.
+    tier: "TEXT",
+    jobLimit: "INTEGER",
+    planUSD: "INTEGER",
   },
   jobs: {
     minYears: "INTEGER",
@@ -283,7 +287,7 @@ const options = {
 // Drops a cookie from before the sites had separate addresses.
 const clearOldSession = (res) =>
   talent && res.clearCookie("hp", { ...options, domain: undefined });
-function login(req, res, id, name, email) {
+function login(req, res, id, name, email, method = "google") {
   const existing = one("SELECT id, suspended FROM users WHERE id=?", id);
   if (existing && Number(existing.suspended) === 1) {
     throw Object.assign(Error("This account has been suspended."), {
@@ -295,7 +299,7 @@ function login(req, res, id, name, email) {
   if (
     !existing &&
     !liveSettings.allowRegistrations &&
-    !isAdminUser({ id, email, suspended: 0 }, env, demo)
+    !adminPages.role({ id, email, suspended: 0 })
   ) {
     throw Object.assign(Error("New registrations are temporarily paused."), {
       http: 403,
@@ -317,6 +321,7 @@ function login(req, res, id, name, email) {
   run("INSERT INTO sessions VALUES(?,?,?)", hash(sid), id, Date.now() + life);
   clearOldSession(res);
   res.cookie("hp", sid, { ...options, maxAge: life });
+  adminPages.signedIn(req, res, { id, email }, sid, method);
 }
 app.use(
   helmet({
@@ -332,6 +337,12 @@ app.use(
   }),
   cookies(),
 );
+const sessionUser = (req) =>
+  one(
+    "SELECT users.* FROM sessions JOIN users ON uid=users.id WHERE hash=? AND expires>? AND coalesce(users.suspended,0)=0",
+    hash(req.cookies.hp || ""),
+    Date.now(),
+  );
 app.get("/healthz", (req, res) => {
   one("SELECT 1");
   res.json({ ok: true });
@@ -355,15 +366,12 @@ app.use(
         "Invalid request origin",
         403,
       );
-    req.user = one(
-      "SELECT users.* FROM sessions JOIN users ON uid=users.id WHERE hash=? AND expires>? AND coalesce(users.suspended,0)=0",
-      hash(req.cookies.hp || ""),
-      Date.now(),
-    );
+    req.user = sessionUser(req);
     if (
       req.method !== "GET" &&
       !req.path.startsWith("/admin") &&
-      !["/logout", "/demo"].includes(req.path)
+      // Customers returning from checkout must still get what they paid for.
+      !["/logout", "/demo", "/confirm"].includes(req.path)
     ) {
       const liveSettings = getPlatformSettings(db, env);
       if (liveSettings.maintenanceMode && !isAdminUser(req.user, env, demo)) {
@@ -391,6 +399,8 @@ const saveAccess = (sub) =>
     sub.id,
   );
 const isPro = (u) => u?.until > Date.now() && !!recruiter(u.id);
+const activeJobs = (id) =>
+  one("SELECT count(*) n FROM jobs WHERE owner=? AND active=1", id).n;
 const pro = (req, res, next) => {
   check(isPro(req.user), "An active recruiter plan is required.", 403);
   next();
@@ -453,7 +463,7 @@ app.get("/api/me", async (req, res) => {
   const info = {
     demo,
     google,
-    admin: isAdminUser(u, env, demo),
+    admin: !!adminPages.role(u) && tools + "/admin/",
     announcement: liveSettings.announcement_banner || "",
     maintenanceMode: liveSettings.maintenanceMode,
     ai: !!env.OPENAI_API_KEY && liveSettings.aiWritingEnabled,
@@ -474,6 +484,7 @@ app.get("/api/me", async (req, res) => {
         ? onepay.config.lkrRate
         : null,
     trialLength: currentTrialDays,
+    plans: liveSettings.plans,
     trialDays: currentTrialDays,
     privacy: {
       version: noticeVersion,
@@ -501,9 +512,6 @@ app.get("/api/me", async (req, res) => {
     trialDays: trial ? 0 : currentTrialDays,
     offers: offerChoice(db, id),
     alerts: { enabled: alertPreference(db, id), configured: !!deliverAlert },
-    recruiterRate: recruiterRate(
-      hiring?.location || (u.role ? u.location : null),
-    ),
     user: {
       ...one(
         "SELECT " +
@@ -513,6 +521,8 @@ app.get("/api/me", async (req, res) => {
       ),
       recruiter: hiring,
       pro: isPro(u),
+      plan: isPro(u) && u.tier ? { id: u.tier, jobs: u.jobLimit } : null,
+      activeJobs: activeJobs(id),
       // Set only while the trial is the latest access, also after it ends.
       trialEnds: trial?.until === u.until ? u.until : 0,
       customer: !!u.customer,
@@ -783,6 +793,12 @@ app.post("/api/jobs", auth, pro, (req, res) => {
       isAdminUser(req.user, env, demo),
     "New job postings are temporarily paused by an administrator.",
     503,
+  );
+  const { tier, jobLimit } = req.user;
+  check(
+    !tier || jobLimit === null || activeJobs(req.user.id) < jobLimit,
+    `Your plan allows ${jobLimit} active job${jobLimit === 1 ? "" : "s"}. Close one, or choose a bigger plan.`,
+    403,
   );
   const b = req.body;
   const prefs = criteria(b, check);
@@ -1200,16 +1216,25 @@ async function checkout(req, res) {
     "Resume downloads are no longer free. Refresh the page to see the price.",
     409,
   );
+  const tier =
+    plan &&
+    getPlatformSettings(db, env).plans.find((p) => p.id === req.body.tier);
+  check(!plan || tier, "Choose a plan.");
   const amount = plan
-    ? recruiterRate(hiring.location).monthlyUSD
+    ? tier.monthlyUSD
     : free
       ? 0
       : pdfPriceUSD;
   if (plan) {
-    check(!isPro(u), "Your plan is already active.");
+    // shortcut: no upgrades on Stripe, because a second subscription would bill
+    // twice. Add subscription changes if Stripe is ever used.
+    check(
+      !isPro(u) || (!stripe && isUpgrade(u.tier, tier.id)),
+      "Your plan is already active.",
+    );
     check(
       req.body.monthlyUSD === amount,
-      "The rate has changed. Refresh the page to confirm your company rate.",
+      "The price has changed. Refresh the page to see the current price.",
       409,
     );
   }
@@ -1268,12 +1293,11 @@ async function checkout(req, res) {
   }
   if (demo) {
     if (plan) {
-      run("INSERT OR IGNORE INTO trials VALUES(?,0)", u.id);
-      run(
-        "UPDATE users SET until=? WHERE id=?",
-        Date.now() + 30 * 86400000,
-        u.id,
-      );
+      grantMonth({ one, run }, u.id, {
+        tier: tier.id,
+        jobs: tier.jobs,
+        usd: amount,
+      });
     } else run("UPDATE downloads SET paid=1 WHERE id=?", id);
     return res.json({ download: plan ? null : id, amountUSD: amount });
   }
@@ -1281,6 +1305,7 @@ async function checkout(req, res) {
     const session = await onepay.createCheckout({
       user: u,
       plan: plan ? "pro" : "pdf",
+      tier: tier || undefined,
       amountUSD: amount,
       downloadId: plan ? null : id,
       phone: req.body.draft?.phone || "",
@@ -1303,7 +1328,15 @@ async function checkout(req, res) {
   const session = await stripe.checkout.sessions.create({
     mode: plan ? "subscription" : "payment",
     ...(u.customer ? { customer: u.customer } : { customer_email: u.email }),
-    metadata: { uid: u.id, order: plan ? "pro" : id },
+    metadata: {
+      uid: u.id,
+      order: plan ? "pro" : id,
+      ...(plan && {
+        tier: tier.id,
+        jobs: String(tier.jobs ?? ""),
+        usd: String(amount),
+      }),
+    },
     line_items: [
       {
         quantity: 1,
@@ -1313,7 +1346,7 @@ async function checkout(req, res) {
           ...(plan ? { recurring: { interval: "month" } } : {}),
           product_data: {
             name: plan
-              ? "Handpick Recruiter"
+              ? "Handpick Recruiter · " + tier.name
               : "Handpick resume · PDF and Word",
           },
         },
@@ -1333,6 +1366,12 @@ async function fulfill(s) {
     const sub = await stripe.subscriptions.retrieve(s.subscription);
     if (entitled(sub)) {
       run("INSERT OR IGNORE INTO trials VALUES(?,0)", uid);
+      const { tier, jobs, usd } = s.metadata;
+      setPlan(run, uid, {
+        tier,
+        jobs: jobs ? Number(jobs) : null,
+        usd: Number(usd),
+      });
       run(
         "UPDATE users SET sub=?,customer=?,until=? WHERE id=?",
         s.subscription,
@@ -1561,7 +1600,7 @@ installReviews({
   ...services,
   reviewsEnabled: () => getPlatformSettings(db, env).reviewsEnabled,
 });
-installAdmin({
+const adminPages = installAdmin({
   ...services,
   env,
   base,
@@ -1575,7 +1614,14 @@ installAdmin({
   expireJobs,
   createBackup,
   aiReviewActive: effectiveAiReview,
+  login,
 });
+const notFound = (req, res) =>
+  res
+    .status(404)
+    .send(
+      '<!doctype html><html lang="en"><meta charset="utf-8"><title>Page not found</title><h1>Page not found</h1><p><a href="/">Go to Handpick</a></p></html>',
+    );
 app.use("/api", (req, res) =>
   res.status(404).json({ error: "Page not found." }),
 );
@@ -1614,6 +1660,12 @@ if (talent) {
       );
   });
 }
+app.use("/admin", (req, res, next) => {
+  req.user = sessionUser(req);
+  // The local demo keeps its sign-in button.
+  if (demo || adminPages.visible(req)) next();
+  else notFound(req, res);
+});
 app.get(["/admin", "/admin/", "/admin/index.html"], (req, res) => {
   const htmlPath = "handpick-admin/dist/index.html";
   if (!existsSync(htmlPath))
@@ -1641,13 +1693,7 @@ app.get(["/admin", "/admin/", "/admin/index.html"], (req, res) => {
 app.use("/admin", express.static("handpick-admin/dist", files));
 app.use("/talent", express.static("handpick-talent/dist", files));
 app.use(express.static("dist", files));
-app.use((req, res) =>
-  res
-    .status(404)
-    .send(
-      '<!doctype html><html lang="en"><meta charset="utf-8"><title>Page not found</title><h1>Page not found</h1><p><a href="/">Go to Handpick</a></p></html>',
-    ),
-);
+app.use(notFound);
 app.use((err, req, res, next) => {
   // Error messages can quote user input, so log the location only.
   if (!err.http && !(err.status < 500))

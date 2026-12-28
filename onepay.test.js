@@ -17,7 +17,7 @@ function createOnePayHarness(t, overrides = {}) {
   t.after(() => db.close());
   db.exec(`
     PRAGMA foreign_keys=ON;
-    CREATE TABLE users(id TEXT PRIMARY KEY, email TEXT, name TEXT, until INTEGER DEFAULT 0);
+    CREATE TABLE users(id TEXT PRIMARY KEY, email TEXT, name TEXT, until INTEGER DEFAULT 0, tier TEXT, jobLimit INTEGER, planUSD INTEGER);
     CREATE TABLE trials(id TEXT PRIMARY KEY, until INTEGER NOT NULL);
     CREATE TABLE downloads(id TEXT PRIMARY KEY, uid TEXT REFERENCES users ON DELETE CASCADE, draft TEXT, paid INTEGER DEFAULT 0, created INTEGER);
     INSERT INTO users(id, email, name, until) VALUES('u1', 'boss@example.com', 'Nila Perera', 0);
@@ -135,6 +135,7 @@ test("OnePay checkout verifies status server-to-server, blocks amount/currency t
   const session = await onepay.createCheckout({
     user: { id: "u1", name: "Nila Perera", email: "boss@example.com" },
     plan: "pro",
+    tier: { id: "starter", jobs: 3 },
     amountUSD: 100,
   });
   assert.equal(session.url, "https://checkout.onepay.lk/pay/OPTX-1");
@@ -204,6 +205,11 @@ test("OnePay checkout verifies status server-to-server, blocks amount/currency t
     "paid",
   );
   assert.ok(db.prepare("SELECT 1 FROM trials WHERE id='u1'").get());
+
+  assert.deepEqual(
+    { ...db.prepare("SELECT tier,jobLimit,planUSD FROM users WHERE id='u1'").get() },
+    { tier: "starter", jobLimit: 3, planUSD: 100 },
+  );
 
   // 5. Duplicate webhook & return confirmation MUST be idempotent (never double-extend)
   await fetch(url + "/onepay-events", {

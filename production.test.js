@@ -104,7 +104,7 @@ test("Payments, consent and public data hold up in production mode", async (t) =
     title: "HR",
     location: "Colombo",
   });
-  const plan = { plan: "pro", monthlyUSD: 100 };
+  const plan = { plan: "pro", tier: "starter", monthlyUSD: 100 };
   const end = Math.floor(Date.now() / 1000) + 864000;
 
   // A second tab replaces the first checkout. Both can never be paid.
@@ -131,6 +131,8 @@ test("Payments, consent and public data hold up in production mode", async (t) =
     skills: "Kubernetes",
     type: "Full-time",
   });
+  // The webhook stored the plan that was paid for.
+  assert.deepEqual((await boss("me")).user.plan, { id: "starter", jobs: 3 });
   const visitor = await signIn("visitor");
   assert.equal((await visitor("job/" + job.id)).owner, 1);
   assert.ok((await visitor("jobs")).jobs.every((j) => j.owner === 1));
@@ -267,7 +269,7 @@ test("The free trial works with no payment gateway and is used once", async (t) 
   assert.equal(ended.user.recruiter.company, "Lab");
   assert.equal((await boss("talent")).status, 403);
   assert.match((await boss("trial", {})).error, /already used/);
-  const buy = await boss("checkout", { plan: "pro", monthlyUSD: 100 });
+  const buy = await boss("checkout", { plan: "pro", tier: "starter", monthlyUSD: 100 });
   assert.match(buy.error, /not configured/);
 
   // Deleting the account does not reset the trial, and others are unaffected.
@@ -343,7 +345,7 @@ test("Resumes are free only until a payment gateway is connected", async (t) => 
 });
 test("A paid plan follows a trial and never earns a new one", async (t) => {
   const { event, signIn, wait } = await start(t, { TRIAL_DAYS: "7" });
-  const plan = { plan: "pro", monthlyUSD: 100 };
+  const plan = { plan: "pro", tier: "starter", monthlyUSD: 100 };
   const boss = await signIn("boss");
   await boss("recruiter", company);
   const { until } = await boss("trial", {});
@@ -424,6 +426,30 @@ test("The live site runs the real hiring flow with nothing simulated", async (t)
   const boss = await visitor("boss");
   await boss.goto(base + "/talent/");
   await boss.getByText("No card needed").first().waitFor();
+  // Visitors can see the plans before signing in.
+  await click(boss, "Pricing");
+  assert.deepEqual(
+    await boss.locator("#pricing .plan h2").allInnerTexts(),
+    ["$100", "$250", "$500"],
+  );
+  for (const [name, width] of [["landing-phone", 390], ["landing", 1280], ["landing-tight", 1020]]) {
+    await boss.setViewportSize({ width, height: 800 });
+    assert.ok(
+      await boss.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      "No sideways scroll at " + width,
+    );
+    if (process.env.SHOTS) {
+      await boss.locator("#pricing").screenshot({ path: process.env.SHOTS + "/" + name + ".png" });
+      await boss.locator(".ht-header").screenshot({ path: process.env.SHOTS + "/" + name + "-head.png" });
+    }
+  }
+  if (process.env.SHOTS)
+    await boss.screenshot({ path: process.env.SHOTS + "/landing-view.png" });
+  await boss.setViewportSize({ width: 1280, height: 720 });
+  await boss.getByText("How much does Handpick Talent cost?").click();
+  await boss
+    .getByText("Starter is $100 a month with up to 3 active jobs.")
+    .waitFor();
   assert.doesNotMatch(await text(boss), fake);
   // The dashboard address asks a visitor to sign in. There is no sample one.
   await boss.goto(base + "/talent/#company?tab=ai");
@@ -560,11 +586,10 @@ test("The live site runs the real hiring flow with nothing simulated", async (t)
   await boss.goto("about:blank");
   await boss.goto(base + "/talent/#company");
   await boss.getByText(/Your free trial ended on/).waitFor();
-  assert.ok(
-    await boss
-      .getByRole("button", { name: "Paid plans open soon" })
-      .isDisabled(),
-  );
+  await boss.getByText("Paid plans open soon.").waitFor();
+  assert.equal(await boss.getByRole("button", { name: /^Choose/ }).count(), 0);
+  if (process.env.SHOTS)
+    await boss.screenshot({ path: process.env.SHOTS + "/plans-closed.png" });
   assert.deepEqual(errors, []);
 });
 
@@ -572,13 +597,14 @@ test("Each site has its own address with one sign-in", async (t) => {
   // Chrome sends every *.localhost name to this computer.
   const jobs = "http://handpick.localhost:4207",
     talent = "http://talent.handpick.localhost:4207";
-  await start(t, {
+  const { wait } = await start(t, {
     BASE_URL: jobs,
     TALENT_URL: talent,
     TRUST_PROXY: "",
     STRIPE_SECRET_KEY: "",
     STRIPE_WEBHOOK_SECRET: "",
     FAKE_GOOGLE: "boss",
+    ADMIN_EMAILS: "boss@example.com",
   });
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
@@ -610,6 +636,23 @@ test("Each site has its own address with one sign-in", async (t) => {
     assert.equal(page.url(), jobs + "/#job?ref=" + "0".repeat(24));
   }
 
+  // To strangers the admin page is an address that doesn't exist.
+  const visitor = await context.newPage();
+  const visit = async (address) => {
+    const r = await visitor.goto(address);
+    return [r.status(), await r.text()];
+  };
+  const missing = await visit(talent + "/nothing-here");
+  assert.equal(missing[0], 404);
+  for (const site of [jobs, talent]) {
+    for (const path of ["/admin", "/admin/", "/admin/index.html", "/%61dmin/"])
+      assert.deepEqual(await visit(site + path), missing);
+    assert.deepEqual(
+      await visit(site + "/api/admin/overview"),
+      await visit(site + "/api/nothing-here"),
+    );
+  }
+
   // A sign-in on Talent also covers the job site, where the plan is chosen.
   // The older cookie for one address only must not win over the new one.
   await context.addCookies([{ name: "hp", value: "old", url: talent }]);
@@ -632,6 +675,102 @@ test("Each site has its own address with one sign-in", async (t) => {
     .locator("a[href*='#account'], a[href*='#terms'], a[href*='#privacy']")
     .evaluateAll((all) => all.map((a) => a.href));
   assert.ok(links.length >= 3 && links.every((a) => a.startsWith(jobs + "/#")));
+
+  // First visit: Google proves the admin, who then chooses a password.
+  const secret = "river candle orbit fern";
+  const shot = (name) =>
+    process.env.SHOTS &&
+    page.screenshot({ path: process.env.SHOTS + "/" + name + ".png" });
+  const heading = (name) => page.getByRole("heading", { name }).waitFor();
+  const tryLogin = (password) =>
+    page.evaluate(
+      (password) =>
+        fetch("/api/admin/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password }),
+        }).then(async (r) => [r.status, (await r.json()).error]),
+      password,
+    );
+  await page.goto(jobs + "/#account");
+  await page.getByRole("link", { name: "Admin console" }).click();
+  await page.waitForURL(talent + "/admin/");
+  await heading("Create your password");
+  assert.equal((await visit(talent + "/api/admin/users"))[0], 403);
+  await page.getByLabel("New password").fill("password password");
+  await click("Save password");
+  await page.getByRole("alert").getByText("too easy to guess").waitFor();
+  await shot("admin-create");
+  await page.getByLabel("New password").fill(secret);
+  await click("Save password");
+  await heading("Overview");
+  const door = (await context.cookies(talent)).find((c) => c.name === "hpa");
+  assert.ok(door.httpOnly && door.sameSite === "Strict");
+  assert.equal(door.domain, "talent.handpick.localhost");
+
+  // Signed out, the page and its sign-in are gone again.
+  await click("Sign out");
+  await page.waitForURL(talent + "/");
+  assert.deepEqual(await visit(talent + "/admin/"), missing);
+  assert.equal((await tryLogin(secret))[0], 404);
+
+  // Google shows the page again, and the password opens it.
+  await page.goto(talent + "/#signin");
+  await page.getByText("Continue with Google").click();
+  await page.waitForURL(/signed=1|#company/);
+  await page.goto(talent + "/admin/");
+  await heading("Administrator sign-in");
+  assert.equal((await visit(talent + "/api/admin/users"))[0], 403);
+  const wrong = [401, "Wrong password."];
+  assert.equal((await tryLogin({ a: 1 }))[0], 400);
+  await page.getByLabel("Password", { exact: true }).fill("not the password");
+  await click("Sign in");
+  await page.getByRole("alert").getByText(wrong[1]).waitFor();
+  await shot("admin-login");
+  await page.getByLabel("Password", { exact: true }).fill(secret);
+  await click("Sign in");
+  await heading("Overview");
+
+  // A copied 30-day site cookie opens nothing without the password.
+  await context.clearCookies({ name: "hpa" });
+  assert.equal((await visit(talent + "/api/admin/users"))[0], 403);
+  await page.goto(talent + "/admin/#users");
+  await page.reload();
+  await page.getByLabel("Password", { exact: true }).fill(secret);
+  await click("Sign in");
+  await heading("Users & Access");
+
+  // After an hour of work, a risky action asks again and changes nothing.
+  for (let i = 0; i < 2; i++) {
+    await wait(31 * 60000);
+    assert.equal((await visit(talent + "/api/admin/users"))[0], 200);
+  }
+  await click("Export CSV");
+  await page.getByText("Nothing was changed.").waitFor();
+  await shot("admin-confirm");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Password", { exact: true }).fill(secret);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const saved = page.waitForEvent("download");
+  await click("Export CSV");
+  assert.match((await saved).suggestedFilename(), /^handpick-users/);
+
+  // Guessing is stopped.
+  let last;
+  for (let i = 0; i < 11; i++) last = await tryLogin("guess " + i);
+  assert.equal(last[0], 429);
+
+  // A forgotten password is replaced with Google, and the old one stops working.
+  await context.clearCookies({ name: "hpa" });
+  await page.reload();
+  await click("Forgot password");
+  await heading("Reset your password");
+  await page.getByLabel("New password").fill("marble window sunset lake");
+  await click("Save password");
+  await heading("Users & Access");
+  await wait(16 * 60000);
+  assert.deepEqual(await tryLogin(secret), wrong);
 
   // AI reading is an explicit choice in the profile, off until ticked.
   await page.goto(jobs + "/#profile");

@@ -107,9 +107,17 @@ New recruiters get one free trial with no card details. TRIAL_DAYS sets its leng
 
 Until STRIPE_SECRET_KEY is set, the pricing page shows **Paid plans open soon** after a trial, and resume downloads are free: signed-in users with a profile get PDF and Word at no cost, up to 20 new versions a day. Connecting Stripe or OnePay and restarting turns the $2 price on. Versions saved during the free period stay available. To extend a trial by hand, stop the app, back up the database, then set the same new end time in `users.until` and `trials.until` (milliseconds since 1970).
 
-New subscriptions cost USD 100 per month for Sri Lankan companies and USD 250 per month elsewhere. The server sends only the applicable rate. Enter a city and country in the hiring profile, especially for small towns or ambiguous place names. The server recognizes Sri Lanka by its name, LK or LKA and common local cities. Unrecognized locations default to the international rate. A job seeker without a company profile sees an estimate based on their saved profile location. Checkout requires a hiring profile and recalculates the price using the saved company location. A stale quote must be refreshed.
+Recruiters choose one of three monthly plans, the same in every country:
 
-The location is self-reported. Job searches, browser time zones and individual posting locations do not change the recruiter rate. For stronger enforcement, verify the company country during onboarding before accepting payment. Existing Stripe subscriptions retain their current terms.
+| Plan | Default price | Active jobs |
+| --- | --- | --- |
+| Starter | USD 100 | 3 |
+| Growth | USD 250 | 10 |
+| Business | USD 500 | Unlimited |
+
+Every plan includes all recruiter tools. Admins change prices and job limits under **Pricing** in the admin dashboard, and each change is recorded in the audit log. A change applies to new purchases only: customers keep the job limit they paid for until their plan ends. The server checks the price again at checkout, so a stale page must be refreshed.
+
+Free trials, and access an admin grants to someone who never bought a plan, have no job limit. Jobs already posted stay open when a smaller plan starts, but the recruiter must close some before posting more. With OnePay, a customer can move to a bigger plan at any time, and the time left is converted by price. With Stripe, they can choose another plan after the current one ends.
 
 ## Share a job
 
@@ -141,6 +149,16 @@ If the server already runs nginx for other sites, follow the notes in compose.ng
 To give each site its own address, set DOMAIN=youhandpick.com (job seekers) and TALENT_DOMAIN=talent.youhandpick.com (recruiters). TALENT_DOMAIN must be a subdomain of DOMAIN, because one sign-in cookie covers both. Both sites still run in one container with one database. Google sign-in then returns to `https://TALENT_DOMAIN/api/callback`, and so do the Gmail, calendar and Drive connections. Payment events go to DOMAIN. Without TALENT_DOMAIN, Handpick Talent stays at /talent/.
 
 Run a single app container. SQLite, rate limits, imports and AI allowances live in that process. The GitHub workflow in .github/workflows/ci.yml builds and tests every pull request.
+
+## Admin dashboard security
+
+- `/admin` and `/api/admin` answer "not found" to everyone except a signed-in team member. With separate addresses, they exist only on the Talent one. Opening the dashboard takes two steps: sign in to Handpick with Google, open **Admin console** from the account page, then enter the dashboard password.
+- Owners are the Google accounts in `ADMIN_EMAILS`. They can do everything, and can only be changed on the server. Owners add other people under **Team**: *Support* can view, suspend, sign out and hide user accounts, and *Moderator* can manage jobs, reviews and reported content. Everything else is for owners only. The server checks the role on every request, so removing someone works immediately.
+- To create or reset the password, continue with Google. That works for 15 minutes and opens nothing else. Every team member should turn on 2-Step Verification, because whoever controls the Google account can reset the password.
+- Passwords have at least 15 characters and are stored as salted scrypt hashes. Setting a new one ends every open dashboard session of that admin.
+- Ten wrong passwords for one account block more tries for 15 minutes.
+- A dashboard session ends after 1 hour idle or 12 hours in total. Changing access, deleting, exporting, downloading backups and changing settings need the password from the last hour.
+- Sign-ins, wrong passwords, password changes and team changes are in the audit log.
 
 ## Before public launch
 
