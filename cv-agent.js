@@ -248,8 +248,8 @@ export function installCV({
   rateLimit,
   base,
   env,
+  isAiReview = () => aiReview(env, demo),
 }) {
-  const hosted = aiReview(env, demo);
   const imports = new Map(),
     pending = new Map();
   const clientId = env.DRIVE_CLIENT_ID || env.GOOGLE_CLIENT_ID;
@@ -327,7 +327,7 @@ export function installCV({
       drive: !!(clientId && secret) && !demo,
       database: databaseConfig(req.user?.id)?.type || null,
       example: demo,
-      ai: hosted,
+      ai: isAiReview(),
       account: req.user?.id,
     }),
   );
@@ -480,6 +480,7 @@ export function installCV({
   });
 
   app.post("/api/cv/review", guard, limit, async (req, res) => {
+    const hosted = isAiReview();
     const b = req.body,
       isPreview = preview(req),
       uid = req.user?.id;

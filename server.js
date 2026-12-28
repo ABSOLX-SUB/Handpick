@@ -26,7 +26,13 @@ import { installSpeech, speechAvailable } from "./speech.js";
 import { installReviews } from "./reviews.js";
 import { installGoogleAuth, googleAuthConfig } from "./google-auth.js";
 import { installOnePay } from "./onepay.js";
-import { maybeDailyBackup } from "./backup.js";
+import { maybeDailyBackup, createBackup } from "./backup.js";
+import {
+  initAdminSchema,
+  installAdmin,
+  isAdminUser,
+  getPlatformSettings,
+} from "./admin.js";
 import { jobDetails } from "./job-details.js";
 import { isITJob, jobQuery } from "./job-search.js";
 import { jobForReader, detailsForReader } from "./job-preview.js";
@@ -143,6 +149,7 @@ CREATE TRIGGER IF NOT EXISTS deluser AFTER DELETE ON users BEGIN DELETE FROM can
 migrateFeed(db);
 setupOffers(db);
 setupAlerts(db);
+initAdminSchema(db);
 const deliverAlert = mailService({ base, env, demo });
 db.exec(
   "CREATE TABLE IF NOT EXISTS profile_photos(id TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE, version TEXT NOT NULL, photo BLOB NOT NULL)",
@@ -277,6 +284,24 @@ const options = {
 const clearOldSession = (res) =>
   talent && res.clearCookie("hp", { ...options, domain: undefined });
 function login(req, res, id, name, email) {
+  const existing = one("SELECT id, suspended FROM users WHERE id=?", id);
+  if (existing && Number(existing.suspended) === 1) {
+    throw Object.assign(Error("This account has been suspended."), {
+      http: 403,
+      code: "suspended",
+    });
+  }
+  const liveSettings = getPlatformSettings(db, env);
+  if (
+    !existing &&
+    !liveSettings.allowRegistrations &&
+    !isAdminUser({ id, email, suspended: 0 }, env, demo)
+  ) {
+    throw Object.assign(Error("New registrations are temporarily paused."), {
+      http: 403,
+      code: "registrations_closed",
+    });
+  }
   const previous = req?.cookies?.hp;
   if (typeof previous === "string" && previous)
     run("DELETE FROM sessions WHERE hash=?", hash(previous));
@@ -331,10 +356,23 @@ app.use(
         403,
       );
     req.user = one(
-      "SELECT users.* FROM sessions JOIN users ON uid=users.id WHERE hash=? AND expires>?",
+      "SELECT users.* FROM sessions JOIN users ON uid=users.id WHERE hash=? AND expires>? AND coalesce(users.suspended,0)=0",
       hash(req.cookies.hp || ""),
       Date.now(),
     );
+    if (
+      req.method !== "GET" &&
+      !req.path.startsWith("/admin") &&
+      !["/logout", "/demo"].includes(req.path)
+    ) {
+      const liveSettings = getPlatformSettings(db, env);
+      if (liveSettings.maintenanceMode && !isAdminUser(req.user, env, demo)) {
+        return res.status(503).json({
+          error:
+            "Handpick is undergoing scheduled maintenance. Please try again shortly.",
+        });
+      }
+    }
     next();
   },
   express.json({ limit: "7mb" }),
@@ -401,13 +439,25 @@ app.post("/api/logout", (req, res) => {
 });
 const profileFields =
   "u.id,u.name,u.email,u.linkedin,(SELECT version FROM profile_photos WHERE id=u.id) photoVersion,u.location,u.role,u.skills,u.years,u.expected,u.currency,u.experience,u.career,u.visible,exists(select 1 from files where id=u.id) hasFile";
+const effectiveAiReview = () => {
+  if (!env.OPENAI_API_KEY) return false;
+  const mode = getPlatformSettings(db, env).ai_cv_review_override;
+  if (mode === "enabled") return true;
+  if (mode === "disabled") return false;
+  return aiReview(env, demo);
+};
 app.get("/api/me", async (req, res) => {
   const u = req.user;
+  const liveSettings = getPlatformSettings(db, env);
+  const currentTrialDays = liveSettings.effectiveTrialDays;
   const info = {
     demo,
     google,
-    ai: !!env.OPENAI_API_KEY,
-    aiReview: aiReview(env, demo),
+    admin: isAdminUser(u, env, demo),
+    announcement: liveSettings.announcement_banner || "",
+    maintenanceMode: liveSettings.maintenanceMode,
+    ai: !!env.OPENAI_API_KEY && liveSettings.aiWritingEnabled,
+    aiReview: effectiveAiReview(),
     speech: speechAvailable,
     billing: !!(onepay.configured || stripe || demo),
     freeResumes,
@@ -423,8 +473,8 @@ app.get("/api/me", async (req, res) => {
       onepay.configured && onepay.config.currency === "LKR"
         ? onepay.config.lkrRate
         : null,
-    trialLength: trialDays,
-    trialDays,
+    trialLength: currentTrialDays,
+    trialDays: currentTrialDays,
     privacy: {
       version: noticeVersion,
       operator: env.PRIVACY_OPERATOR || "",
@@ -448,7 +498,7 @@ app.get("/api/me", async (req, res) => {
   const trial = trialOf(id);
   res.json({
     ...info,
-    trialDays: trial ? 0 : trialDays,
+    trialDays: trial ? 0 : currentTrialDays,
     offers: offerChoice(db, id),
     alerts: { enabled: alertPreference(db, id), configured: !!deliverAlert },
     recruiterRate: recruiterRate(
@@ -728,6 +778,12 @@ app.get("/api/job/:id", auth, (req, res) =>
   ),
 );
 app.post("/api/jobs", auth, pro, (req, res) => {
+  check(
+    getPlatformSettings(db, env).jobPostingEnabled ||
+      isAdminUser(req.user, env, demo),
+    "New job postings are temporarily paused by an administrator.",
+    503,
+  );
   const b = req.body;
   const prefs = criteria(b, check);
   const fields = [
@@ -1088,13 +1144,19 @@ app.post("/api/delete", auth, async (req, res) => {
 // The trial takes no payment details and ends by itself.
 app.post("/api/trial", auth, (req, res) => {
   const { id } = req.user;
+  const currentTrialDays = getPlatformSettings(db, env).effectiveTrialDays;
+  check(
+    currentTrialDays > 0,
+    "Free recruiter trials are currently paused.",
+    403,
+  );
   check(recruiter(id), "Create your hiring profile first.", 403);
   check(
     !isPro(req.user),
     "Your plan is already active. Refresh the page.",
     409,
   );
-  const until = Date.now() + trialDays * 86400000;
+  const until = Date.now() + currentTrialDays * 86400000;
   db.exec("BEGIN IMMEDIATE");
   try {
     check(
@@ -1431,6 +1493,12 @@ app.post(
       return res.json({ draft: { summary, skills, experience }, sample: true });
     }
     // Drafting without a key is a free local sample. Hosted drafting costs money.
+    check(
+      getPlatformSettings(db, env).aiWritingEnabled ||
+        isAdminUser(req.user, env, demo),
+      "AI writing is temporarily paused by an administrator.",
+      503,
+    );
     check(req.user, "Sign in to use AI writing.", 401);
     const string = { type: "string" };
     const draft = await askAI({
@@ -1479,7 +1547,7 @@ const processLinkedIn = installLinkedIn({
   env,
   isPro,
 });
-installMatching({ ...services, env });
+installMatching({ ...services, env, isAiReview: effectiveAiReview });
 installInterviews(services);
 const { inviteAccess, studioAccess } = installStudio({
   ...services,
@@ -1488,8 +1556,26 @@ const { inviteAccess, studioAccess } = installStudio({
 });
 installSchedule({ ...services, studioAccess, base: tools, env });
 installSpeech({ ...services, inviteAccess });
-installCV({ ...services, base: tools, env });
-installReviews(services);
+installCV({ ...services, base: tools, env, isAiReview: effectiveAiReview });
+installReviews({
+  ...services,
+  reviewsEnabled: () => getPlatformSettings(db, env).reviewsEnabled,
+});
+installAdmin({
+  ...services,
+  env,
+  base,
+  talent,
+  onepay,
+  stripe,
+  deliverAlert,
+  speechAvailable,
+  insertJob,
+  syncJobs,
+  expireJobs,
+  createBackup,
+  aiReviewActive: effectiveAiReview,
+});
 app.use("/api", (req, res) =>
   res.status(404).json({ error: "Page not found." }),
 );
@@ -1528,6 +1614,31 @@ if (talent) {
       );
   });
 }
+app.get(["/admin", "/admin/", "/admin/index.html"], (req, res) => {
+  const htmlPath = "handpick-admin/dist/index.html";
+  if (!existsSync(htmlPath))
+    return res
+      .status(503)
+      .send("Admin dashboard is not built yet. Run npm run build.");
+  const html = readFileSync(htmlPath, "utf8");
+  res
+    .set({
+      "Cache-Control": "no-cache",
+      "X-Robots-Tag": "noindex, nofollow",
+    })
+    .type("html")
+    .send(
+      html.replace(
+        "<html",
+        '<html data-jobs="' +
+          base +
+          '/" data-talent="' +
+          (talent || base + "/talent") +
+          '/"',
+      ),
+    );
+});
+app.use("/admin", express.static("handpick-admin/dist", files));
 app.use("/talent", express.static("handpick-talent/dist", files));
 app.use(express.static("dist", files));
 app.use((req, res) =>

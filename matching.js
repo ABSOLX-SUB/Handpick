@@ -170,8 +170,8 @@ export function installMatching({
   demo,
   rateLimit,
   env,
+  isAiReview = () => aiReview(env, demo),
 }) {
-  const hosted = aiReview(env, demo);
   const limit = rateLimit({ windowMs: 60000, limit: 16 });
   app.post("/api/demo-match", limit, async (req, res) => {
     check(demo, "Preview unavailable", 404);
@@ -251,6 +251,7 @@ export function installMatching({
           ],
         });
       }
+      const hosted = isAiReview();
       let review = await compare(
         job,
         docs,

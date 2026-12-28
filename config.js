@@ -152,5 +152,16 @@ export function configProblems(env) {
     warnings.push(
       "Set PRIVACY_OPERATOR, PRIVACY_ADDRESS, PRIVACY_EMAIL and PRIVACY_HOSTING. The legal pages are incomplete.",
     );
+  const adminRaw = String(env.ADMIN_EMAILS || "").trim();
+  if (adminRaw) {
+    const bad = adminRaw
+      .split(/[,;\s]+/)
+      .map((s) => s.trim())
+      .filter((s) => s && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
+    if (bad.length)
+      warnings.push(
+        "ADMIN_EMAILS contains invalid email address(es): " + bad.join(", "),
+      );
+  }
   return { errors, warnings };
 }

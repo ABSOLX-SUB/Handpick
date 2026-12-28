@@ -10,6 +10,7 @@ export function installReviews({
   check,
   clean,
   rateLimit,
+  reviewsEnabled = () => true,
 }) {
   db.exec(`
 CREATE TABLE IF NOT EXISTS reviews(
@@ -95,6 +96,11 @@ SELECT c.company,e.sourceKey,coalesce(e.openings,0) openings,r.score,coalesce(r.
       run("DELETE FROM reviews WHERE company=? AND uid=?", company, uid);
       return res.json({});
     }
+    check(
+      reviewsEnabled(),
+      "Company reviews are temporarily paused by an administrator.",
+      503,
+    );
     check(
       !one(
         "SELECT 1 FROM recruiters WHERE id=? AND company=? COLLATE NOCASE",
