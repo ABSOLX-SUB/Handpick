@@ -463,6 +463,7 @@ test("End-to-end hiring pipeline across Admin, Recruiter, and Candidate (API + P
   await talentPage.goto(base + "/talent/#company?tab=applicants", {
     waitUntil: "networkidle",
   });
+  await talentPage.reload({ waitUntil: "networkidle" });
   await talentPage.getByText("Alex Morgan").first().waitFor();
   await talentPage.getByRole("button", { name: "View profile" }).first().click();
   await talentPage.getByRole("heading", { name: "Application pipeline" }).waitFor();
@@ -522,6 +523,7 @@ test("End-to-end hiring pipeline across Admin, Recruiter, and Candidate (API + P
   // 7. CANDIDATE VERIFIES NOTIFICATIONS, STATUS, INTERVIEW, FEEDBACK, SAVED JOBS & ALERTS
   // -------------------------------------------------------------------------
   await seekerPage.goto(base + "/#account", { waitUntil: "networkidle" });
+  await seekerPage.reload({ waitUntil: "networkidle" });
   await seekerPage.getByText(/Updates & notifications/i).waitFor();
   await seekerPage.getByText(/Upcoming interviews/i).waitFor();
   await seekerPage.getByText("Interview scheduled").first().waitFor();

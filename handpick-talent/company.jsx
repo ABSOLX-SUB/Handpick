@@ -92,7 +92,7 @@ export default function Company({ c, api, Modal }) {
   useEffect(() => {
     if (prevTab.current !== tab) {
       prevTab.current = tab;
-      if (live && ["applicants", "post"].includes(tab))
+      if (live && tab === "post" && c.u?.plan?.jobs != null)
         c.refresh().catch(() => {});
     }
   }, [live, tab]);

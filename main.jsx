@@ -127,13 +127,6 @@ function App() {
   const { info, notice, say, busy, version, refresh, run } = useAccount();
   const [page, query] = route.split("?"),
     u = info.user;
-  const prevPage = ref(page);
-  effect(() => {
-    if (prevPage.current !== page) {
-      prevPage.current = page;
-      if (page === "account" && u) refresh(500).catch(() => {});
-    }
-  }, [page, u?.id]);
   const companyPage =
     page === "talent" ||
     page === "post" ||

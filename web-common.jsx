@@ -157,6 +157,15 @@ export function useAccount() {
     update((n) => n + 1);
     return d;
   }
+  effect(() => {
+    const onVisible = () => {
+      if (!document.hidden && lastFetched.current && Date.now() - lastFetched.current > 15000) {
+        refresh().catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
   async function run(fn) {
     if (busy) return;
     setBusy(true);
