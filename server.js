@@ -33,6 +33,18 @@ import {
   isAdminUser,
   getPlatformSettings,
 } from "./admin.js";
+import {
+  initHiringPipelineSchema,
+  installHiringPipeline,
+  recordApplicationCreated,
+  removeApplicationTracking,
+  syncShortlistToApplications,
+  linkScheduledInterviewToPipeline,
+  notifyInterviewCanceled,
+  transactionalMailer,
+  getUserApplicationsPayload,
+  getUserNotificationsPayload,
+} from "./hiring-pipeline.js";
 import { jobDetails } from "./job-details.js";
 import { isITJob, jobQuery } from "./job-search.js";
 import { jobForReader, detailsForReader } from "./job-preview.js";
@@ -63,7 +75,9 @@ import { linkedinProfile, linkedinHint } from "./profile-details.js";
 import {
   setupAlerts,
   alertPreference,
+  alertSettings,
   setAlert,
+  updateAlertPreferences,
   unsubscribe,
   mailService,
   sendDailyAlerts,
@@ -150,7 +164,9 @@ migrateFeed(db);
 setupOffers(db);
 setupAlerts(db);
 initAdminSchema(db);
+initHiringPipelineSchema(db);
 const deliverAlert = mailService({ base, env, demo });
+const sendNotificationEmail = transactionalMailer({ base, env, demo });
 db.exec(
   "CREATE TABLE IF NOT EXISTS profile_photos(id TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE, version TEXT NOT NULL, photo BLOB NOT NULL)",
 );
@@ -169,6 +185,7 @@ for (const [table, columns] of Object.entries({
     tier: "TEXT",
     jobLimit: "INTEGER",
     planUSD: "INTEGER",
+    seeker_until: "INTEGER",
   },
   jobs: {
     minYears: "INTEGER",
@@ -229,10 +246,32 @@ for (const row of all(
   if (code) run("UPDATE jobs SET country=? WHERE id=?", code, row.id);
 }
 // Public listings never expose the account behind a post.
+const isVerifiedEmployer = (ownerId) =>
+  Boolean(
+    ownerId &&
+      one(
+        "SELECT 1 FROM recruiters WHERE id=? AND verification_status='verified'",
+        ownerId,
+      ),
+  );
 const publicJob = (job, user) =>
-  job && { ...jobForReader(job, user), owner: job.owner ? 1 : null };
+  job && {
+    ...jobForReader(job, user),
+    owner: job.owner ? 1 : null,
+    employerVerified:
+      job.employerVerified !== undefined
+        ? Boolean(job.employerVerified)
+        : isVerifiedEmployer(job.owner),
+  };
 const recruiter = (id) =>
-  one("SELECT name,company,title,location FROM recruiters WHERE id=?", id);
+  one(
+    `SELECT name,company,title,location,
+            coalesce(verification_status,'unverified') AS verification_status,
+            verification_domain,verification_reg_no,verification_note,
+            verification_reason,verification_submitted_at,verified_at
+     FROM recruiters WHERE id=?`,
+    id,
+  );
 const insertJob = (owner, fields, created = Date.now()) =>
   run(
     "INSERT INTO jobs(id,owner,title,company,location,mode,salary,description,skills,type,created) VALUES((SELECT last_id+1 FROM job_sequence),?,?,?,?,?,?,?,?,?,?)",
@@ -460,6 +499,7 @@ app.get("/api/me", async (req, res) => {
   const u = req.user;
   const liveSettings = getPlatformSettings(db, env);
   const currentTrialDays = liveSettings.effectiveTrialDays;
+  const effectiveFreeResumes = freeResumes || liveSettings.resumeFreeOverride;
   const info = {
     demo,
     google,
@@ -470,7 +510,9 @@ app.get("/api/me", async (req, res) => {
     aiReview: effectiveAiReview(),
     speech: speechAvailable,
     billing: !!(onepay.configured || stripe || demo),
-    freeResumes,
+    freeResumes: effectiveFreeResumes,
+    pdfPriceUSD: liveSettings.pdfPriceUSD,
+    seekerPlans: liveSettings.seekerPlans,
     paymentProvider: demo
       ? "demo"
       : onepay.configured
@@ -507,11 +549,19 @@ app.get("/api/me", async (req, res) => {
   const id = u.id;
   const hiring = recruiter(id);
   const trial = trialOf(id);
+  const seekerPro = Number(u.seeker_until || 0) > Date.now();
+  const notifPayload = getUserNotificationsPayload(db, id, 25);
+  const appPayload = getUserApplicationsPayload(db, u);
   res.json({
     ...info,
+    freeResumes: effectiveFreeResumes || seekerPro,
     trialDays: trial ? 0 : currentTrialDays,
     offers: offerChoice(db, id),
-    alerts: { enabled: alertPreference(db, id), configured: !!deliverAlert },
+    alerts: { ...alertSettings(db, id), configured: !!deliverAlert },
+    unreadNotifications: notifPayload.unread,
+    notifications: notifPayload.items,
+    applications: appPayload.items,
+    upcomingInterviews: appPayload.interviews,
     user: {
       ...one(
         "SELECT " +
@@ -521,6 +571,8 @@ app.get("/api/me", async (req, res) => {
       ),
       recruiter: hiring,
       pro: isPro(u),
+      seekerPro,
+      seekerProUntil: seekerPro ? Number(u.seeker_until) : 0,
       plan: isPro(u) && u.tier ? { id: u.tier, jobs: u.jobLimit } : null,
       activeJobs: activeJobs(id),
       // Set only while the trial is the latest access, also after it ends.
@@ -528,7 +580,14 @@ app.get("/api/me", async (req, res) => {
       customer: !!u.customer,
     },
     activity: all(
-      "SELECT j.*,a.kind FROM actions a JOIN jobs j ON j.id=a.job WHERE uid=? ORDER BY a.rowid DESC",
+      `SELECT j.*,a.kind,
+              coalesce(r.verification_status='verified',0) AS employerVerified,
+              coalesce(t.status,'applied') AS applicationStatus
+       FROM actions a
+       JOIN jobs j ON j.id=a.job
+       LEFT JOIN recruiters r ON r.id=j.owner
+       LEFT JOIN application_tracking t ON t.uid=a.uid AND t.job=a.job AND a.kind='apply'
+       WHERE a.uid=? ORDER BY a.rowid DESC`,
       id,
     ).map((job) => publicJob(job, u)),
     posted: all(
@@ -539,9 +598,20 @@ app.get("/api/me", async (req, res) => {
     ),
     applicants: isPro(u)
       ? all(
-          "SELECT " +
-            profileFields +
-            ",job FROM actions a JOIN jobs j ON j.id=a.job JOIN users u ON u.id=a.uid WHERE owner=? AND kind='apply'",
+          `SELECT ${profileFields}, a.job,
+                  coalesce(t.status,'applied') AS status,
+                  coalesce(t.updated, j.created) AS statusUpdated,
+                  coalesce(t.recruiter_note,'') AS recruiterNote,
+                  f.rating AS feedbackRating,
+                  coalesce(f.shared,0) AS feedbackShared,
+                  (f.id IS NOT NULL) AS hasFeedback
+           FROM actions a
+           JOIN jobs j ON j.id=a.job
+           JOIN users u ON u.id=a.uid
+           LEFT JOIN application_tracking t ON t.uid=a.uid AND t.job=a.job
+           LEFT JOIN application_feedback f ON f.uid=a.uid AND f.job=a.job
+           WHERE j.owner=? AND a.kind='apply'
+           ORDER BY coalesce(t.updated, a.rowid) DESC`,
           id,
         )
       : [],
@@ -651,10 +721,11 @@ app.get("/api/jobs", (req, res) => {
          ) AS position
          ${active} AND ${match} AND trim(company) <> ''
        )
-       SELECT id,shareKey,title,company,location,mode,type,salary,description,skills,
-              created,active,minYears,budget,currency,radius,owner=? AS mine,sourceKey,applyUrl,feed,country
-       FROM jobs WHERE id IN (SELECT id FROM ranked WHERE position=1)
-       ORDER BY created DESC, id DESC LIMIT 30`,
+       SELECT j.id,j.shareKey,j.title,j.company,j.location,j.mode,j.type,j.salary,j.description,j.skills,
+              j.created,j.active,j.minYears,j.budget,j.currency,j.radius,j.owner=? AS mine,j.sourceKey,j.applyUrl,j.feed,j.country,
+              coalesce(r.verification_status='verified',0) AS employerVerified
+       FROM jobs j LEFT JOIN recruiters r ON r.id=j.owner WHERE j.id IN (SELECT id FROM ranked WHERE position=1)
+       ORDER BY j.created DESC, j.id DESC LIMIT 30`,
       since,
       ...args,
       req.user?.id ?? null,
@@ -665,7 +736,10 @@ app.get("/api/jobs", (req, res) => {
       since,
     );
     return res.json({
-      jobs: jobs.map((job) => jobForReader(job, req.user)),
+      jobs: jobs.map((job) => ({
+        ...jobForReader(job, req.user),
+        employerVerified: Boolean(job.employerVerified),
+      })),
       total,
       worldwideTotal,
       preview: true,
@@ -753,12 +827,19 @@ app.get("/api/openings/:key", (req, res) => {
   const key = req.params.key;
   check(/^[a-f0-9]{24}$/.test(key), "Job unavailable", 404);
   const listing = one(
-    "SELECT id,shareKey,title,company,location,mode,type,salary,description,skills,created,active,minYears,budget,currency,radius,owner=? AS mine,sourceKey,applyUrl,feed,country FROM jobs WHERE shareKey=? AND (owner IS NOT NULL OR sourceKey IS NOT NULL)",
+    `SELECT j.id,j.shareKey,j.title,j.company,j.location,j.mode,j.type,j.salary,j.description,j.skills,
+            j.created,j.active,j.minYears,j.budget,j.currency,j.radius,j.owner=? AS mine,j.sourceKey,j.applyUrl,j.feed,j.country,
+            coalesce(r.verification_status='verified',0) AS employerVerified
+     FROM jobs j LEFT JOIN recruiters r ON r.id=j.owner
+     WHERE j.shareKey=? AND (j.owner IS NOT NULL OR j.sourceKey IS NOT NULL)`,
     req.user?.id ?? null,
     key,
   );
   check(listing, "Job unavailable", 404);
-  res.json(jobForReader(listing, req.user));
+  res.json({
+    ...jobForReader(listing, req.user),
+    employerVerified: Boolean(listing.employerVerified),
+  });
 });
 app.get("/api/job/:id/details", async (req, res) => {
   const j = one(
@@ -888,6 +969,26 @@ app.post("/api/alerts", auth, (req, res) => {
   setAlert(db, req.user.id, req.body.enabled);
   res.json({ enabled: alertPreference(db, req.user.id) });
 });
+app.get("/api/alerts/preferences", auth, (req, res) => {
+  res.json({
+    ...alertSettings(db, req.user.id),
+    configured: !!deliverAlert,
+  });
+});
+app.post("/api/alerts/preferences", auth, (req, res) => {
+  check(req.user.role, "Complete your candidate profile first.");
+  const b = req.body || {};
+  check(
+    b.frequency === undefined || ["daily", "weekly"].includes(b.frequency),
+    "Choose daily or weekly alert frequency.",
+  );
+  check(
+    b.modes === undefined || Array.isArray(b.modes),
+    "Work modes must be a list.",
+  );
+  const saved = updateAlertPreferences(db, req.user.id, b);
+  res.json({ ...saved, configured: !!deliverAlert });
+});
 app.get("/api/alerts/preview", auth, (req, res) =>
   res.json({
     jobs: digestJobs(db, req.user).map((job) => publicJob(job, req.user)),
@@ -917,15 +1018,17 @@ app.post("/api/offers", auth, (req, res) => {
   );
   res.json(offerChoice(db, req.user.id));
 });
-app.post("/api/jobs/:id/:kind", auth, (req, res) => {
+app.post("/api/jobs/:id/:kind", auth, (req, res, next) => {
   const { id, kind } = req.params,
     u = req.user;
+  if (kind === "report") return next();
   check(["save", "apply"].includes(kind), "Unknown action");
   const job = one("SELECT * FROM jobs WHERE id=?", id);
   check(job, "Job unavailable");
-  if (req.body.remove)
+  if (req.body.remove) {
     run("DELETE FROM actions WHERE job=? AND uid=? AND kind=?", id, u.id, kind);
-  else {
+    if (kind === "apply") removeApplicationTracking(db, u.id, Number(id));
+  } else {
     check(job.active && job.owner !== u.id, "This job is unavailable.");
     if (kind === "apply") {
       check(!job.applyUrl, "Apply on the employer's website.");
@@ -936,16 +1039,27 @@ app.post("/api/jobs/:id/:kind", auth, (req, res) => {
       "Invalid job match preference.",
     );
     saveAction(db, u, id, kind, req.body.offers);
+    if (kind === "apply")
+      recordApplicationCreated(db, u.id, Number(id), sendNotificationEmail);
   }
   res.json({});
 });
 app.post("/api/recruiter", auth, (req, res) => {
   const b = req.body;
+  const company = clean(b.company);
   run(
-    "INSERT OR REPLACE INTO recruiters(id,name,company,title,location) VALUES(?,?,?,?,?)",
+    `INSERT INTO recruiters(id,name,company,title,location) VALUES(?,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET
+       name=excluded.name,
+       company=excluded.company,
+       title=excluded.title,
+       location=excluded.location,
+       verification_status=CASE WHEN lower(trim(recruiters.company))<>lower(trim(excluded.company)) THEN 'unverified' ELSE recruiters.verification_status END,
+       verified_at=CASE WHEN lower(trim(recruiters.company))<>lower(trim(excluded.company)) THEN NULL ELSE recruiters.verified_at END,
+       verified_by=CASE WHEN lower(trim(recruiters.company))<>lower(trim(excluded.company)) THEN NULL ELSE recruiters.verified_by END`,
     req.user.id,
     clean(b.name),
-    clean(b.company),
+    company,
     clean(b.title),
     clean(b.location),
   );
@@ -1113,6 +1227,12 @@ app.post("/api/shortlist/:id", auth, pro, (req, res) => {
       403,
     );
     run("INSERT OR IGNORE INTO shortlist VALUES(?,?,?)", uid, id, Date.now());
+    syncShortlistToApplications(db, {
+      recruiterId: uid,
+      candidateUid: id,
+      jobId: req.body.jobId ? Number(req.body.jobId) : null,
+      sendEmail: sendNotificationEmail,
+    });
   }
   res.json({});
 });
@@ -1202,10 +1322,23 @@ app.post("/api/checkout", auth, async (req, res) => {
 async function checkout(req, res) {
   const u = req.user,
     plan = req.body.plan === "pro",
+    seekerProPlanReq = req.body.plan === "seeker_pro",
     hiring = recruiter(u.id);
-  check(["pro", "pdf"].includes(req.body.plan), "Choose a valid plan.");
-  check(plan ? hiring : u.role || hiring, "Complete your profile first.", 403);
-  const free = !plan && freeResumes;
+  check(
+    ["pro", "pdf", "seeker_pro"].includes(req.body.plan),
+    "Choose a valid plan.",
+  );
+  check(
+    plan ? hiring : seekerProPlanReq ? u.role : u.role || hiring,
+    "Complete your profile first.",
+    403,
+  );
+  const liveSettings = getPlatformSettings(db, env);
+  const hasSeekerPro = Number(u.seeker_until || 0) > Date.now();
+  const free =
+    !plan &&
+    !seekerProPlanReq &&
+    (freeResumes || liveSettings.resumeFreeOverride || hasSeekerPro);
   check(
     free || demo || onepay.configured || stripe,
     "Checkout is not configured yet.",
@@ -1217,14 +1350,19 @@ async function checkout(req, res) {
     409,
   );
   const tier =
-    plan &&
-    getPlatformSettings(db, env).plans.find((p) => p.id === req.body.tier);
+    plan && liveSettings.plans.find((p) => p.id === req.body.tier);
   check(!plan || tier, "Choose a plan.");
+  const careerPlus =
+    seekerProPlanReq &&
+    liveSettings.seekerPlans.find((p) => p.id === "career_plus" && p.active);
+  check(!seekerProPlanReq || careerPlus, "This plan is not currently available.");
   const amount = plan
     ? tier.monthlyUSD
-    : free
-      ? 0
-      : pdfPriceUSD;
+    : seekerProPlanReq
+      ? careerPlus.priceUSD
+      : free
+        ? 0
+        : liveSettings.pdfPriceUSD;
   if (plan) {
     // shortcut: no upgrades on Stripe, because a second subscription would bill
     // twice. Add subscription changes if Stripe is ever used.
@@ -1237,6 +1375,48 @@ async function checkout(req, res) {
       "The price has changed. Refresh the page to see the current price.",
       409,
     );
+  }
+  if (!plan && !seekerProPlanReq && !free && req.body.priceUSD !== undefined) {
+    check(
+      Number(req.body.priceUSD) === amount,
+      "The price has changed. Refresh the page to see the current price.",
+      409,
+    );
+  }
+  if (seekerProPlanReq) {
+    check(!hasSeekerPro, "Your Job Seeker Pro plan is already active.");
+    if (req.body.priceUSD !== undefined) {
+      check(
+        Number(req.body.priceUSD) === amount,
+        "The price has changed. Refresh the page to see the current price.",
+        409,
+      );
+    }
+    if (demo) {
+      const until = Math.max(Date.now(), Number(u.seeker_until || 0)) + 30 * 86400000;
+      run("UPDATE users SET seeker_until=? WHERE id=?", until, u.id);
+      return res.json({ seekerPro: true, until, amountUSD: amount });
+    }
+    check(stripe, "Job Seeker Pro online checkout requires Stripe billing.");
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      ...(u.customer ? { customer: u.customer } : { customer_email: u.email }),
+      metadata: { uid: u.id, order: "seeker_pro", usd: String(amount) },
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: "usd",
+            unit_amount: amount * 100,
+            recurring: { interval: "month" },
+            product_data: { name: "Handpick · " + careerPlus.name },
+          },
+        },
+      ],
+      success_url: base + "/?checkout={CHECKOUT_SESSION_ID}",
+      cancel_url: base + "/?cancel=1",
+    });
+    return res.json({ url: session.url });
   }
   const id = token();
   run(
@@ -1362,7 +1542,17 @@ const settled = (s) => s.payment_status === "paid";
 async function fulfill(s) {
   if (!settled(s) || !s.metadata?.uid) return;
   const { uid, order } = s.metadata;
-  if (order === "pro") {
+  if (order === "seeker_pro") {
+    const sub = await stripe.subscriptions.retrieve(s.subscription);
+    if (entitled(sub)) {
+      run(
+        "UPDATE users SET customer=?,seeker_until=? WHERE id=?",
+        s.customer,
+        sub.items.data[0].current_period_end * 1000,
+        uid,
+      );
+    }
+  } else if (order === "pro") {
     const sub = await stripe.subscriptions.retrieve(s.subscription);
     if (entitled(sub)) {
       run("INSERT OR IGNORE INTO trials VALUES(?,0)", uid);
@@ -1593,7 +1783,23 @@ const { inviteAccess, studioAccess } = installStudio({
   env,
   isPro,
 });
-installSchedule({ ...services, studioAccess, base: tools, env });
+installSchedule({
+  ...services,
+  studioAccess,
+  base: tools,
+  env,
+  onBooked: ({ booking, recruiterId, jobId, candidateUid }) =>
+    linkScheduledInterviewToPipeline(db, {
+      booking,
+      recruiterId,
+      jobId,
+      candidateUid,
+      sendEmail: sendNotificationEmail,
+    }),
+  onCanceled: ({ booking }) =>
+    notifyInterviewCanceled(db, { booking, sendEmail: sendNotificationEmail }),
+});
+installHiringPipeline({ ...services, sendEmail: sendNotificationEmail });
 installSpeech({ ...services, inviteAccess });
 installCV({ ...services, base: tools, env, isAiReview: effectiveAiReview });
 installReviews({

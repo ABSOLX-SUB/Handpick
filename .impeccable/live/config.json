@@ -1,0 +1,10 @@
+{
+  "files": [
+    "index.html",
+    "handpick-talent/index.html",
+    "handpick-admin/index.html"
+  ],
+  "insertBefore": "</body>",
+  "commentSyntax": "html",
+  "cspChecked": true
+}

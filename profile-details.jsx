@@ -272,7 +272,26 @@ export function AlertNote({ c }) {
 }
 export function EmailSettings({ c, api }) {
   const [preview, show] = useState(null);
-  const on = c.info.alerts?.enabled;
+  const [customize, setCustomize] = useState(false);
+  const alerts = c.info.alerts || {};
+  const on = !!alerts.enabled;
+  const [frequency, setFrequency] = useState(alerts.frequency || "daily");
+  const [keywords, setKeywords] = useState(alerts.keywords || "");
+  const [locations, setLocations] = useState(alerts.locations || "");
+  const [modes, setModes] = useState(alerts.modes || []);
+
+  useEffect(() => {
+    setFrequency(alerts.frequency || "daily");
+    setKeywords(alerts.keywords || "");
+    setLocations(alerts.locations || "");
+    setModes(Array.isArray(alerts.modes) ? alerts.modes : []);
+  }, [
+    alerts.frequency,
+    alerts.keywords,
+    alerts.locations,
+    JSON.stringify(alerts.modes || []),
+  ]);
+
   function toggle() {
     c.run(async () => {
       await api("alerts", { enabled: !on });
@@ -283,6 +302,37 @@ export function EmailSettings({ c, api }) {
       );
     });
   }
+
+  function toggleMode(mode) {
+    setModes((prev) =>
+      prev.includes(mode) ? prev.filter((m) => m !== mode) : [...prev, mode],
+    );
+  }
+
+  function savePreferences(e) {
+    e.preventDefault();
+    c.run(async () => {
+      await api("alerts/preferences", {
+        enabled: true,
+        frequency,
+        keywords,
+        locations,
+        modes,
+      });
+      await c.refresh();
+      show(null);
+      setCustomize(false);
+      c.say("Job alert preferences updated.");
+    });
+  }
+
+  const activeFilters = [
+    frequency === "weekly" ? "Weekly digest" : "Daily digest",
+    keywords && `Keywords: ${keywords}`,
+    locations && `Locations: ${locations}`,
+    modes.length && modes.join(", "),
+  ].filter(Boolean);
+
   return (
     <section className="hp-alert-card" aria-label="Job alert emails">
       <span className="offer-icon">
@@ -295,19 +345,35 @@ export function EmailSettings({ c, api }) {
           {c.u.email}
         </p>
         <AlertNote c={c} />
-        {on && (
+        {on && activeFilters.length > 0 && (
+          <small className="hp-alert-summary">
+            {activeFilters.join(" · ")}
+          </small>
+        )}
+        <div className="hp-alert-links">
+          {on && (
+            <button
+              type="button"
+              disabled={c.busy}
+              className="hp-reuse"
+              onClick={() =>
+                preview
+                  ? show(null)
+                  : c.run(async () => show((await api("alerts/preview")).jobs))
+              }
+            >
+              {preview ? "Hide preview" : "Preview email matches"}
+            </button>
+          )}
           <button
+            type="button"
             disabled={c.busy}
             className="hp-reuse"
-            onClick={() =>
-              preview
-                ? show(null)
-                : c.run(async () => show((await api("alerts/preview")).jobs))
-            }
+            onClick={() => setCustomize((v) => !v)}
           >
-            {preview ? "Hide preview" : "Preview email matches"}
+            {customize ? "Close preferences" : "Alert preferences"}
           </button>
-        )}
+        </div>
       </div>
       <button
         className={"btn " + (on ? "outline" : "")}
@@ -316,6 +382,59 @@ export function EmailSettings({ c, api }) {
       >
         {on ? "Turn off emails" : "Turn on emails"}
       </button>
+      {customize && (
+        <form className="hp-alert-prefs" onSubmit={savePreferences}>
+          <div className="hp-alert-grid">
+            <label>
+              Email frequency
+              <select
+                aria-label="Alert frequency"
+                value={frequency}
+                onChange={(e) => setFrequency(e.target.value)}
+              >
+                <option value="daily">Daily (8 pm Sri Lanka time)</option>
+                <option value="weekly">Weekly digest</option>
+              </select>
+            </label>
+            <label>
+              Preferred keywords <span>· optional</span>
+              <input
+                type="text"
+                maxLength={200}
+                placeholder="e.g. React, TypeScript, Design"
+                value={keywords}
+                onChange={(e) => setKeywords(e.target.value)}
+              />
+            </label>
+            <label>
+              Preferred locations <span>· optional</span>
+              <input
+                type="text"
+                maxLength={200}
+                placeholder="e.g. Colombo, Dubai, Remote"
+                value={locations}
+                onChange={(e) => setLocations(e.target.value)}
+              />
+            </label>
+            <fieldset className="hp-mode-checks">
+              <legend>Work mode</legend>
+              {["Remote", "Hybrid", "On-site"].map((m) => (
+                <label key={m}>
+                  <input
+                    type="checkbox"
+                    checked={modes.includes(m)}
+                    onChange={() => toggleMode(m)}
+                  />
+                  {m}
+                </label>
+              ))}
+            </fieldset>
+          </div>
+          <button type="submit" className="btn" disabled={c.busy}>
+            Save alert preferences
+          </button>
+        </form>
+      )}
       {on && preview && (
         <div className="hp-digest">
           {preview.length

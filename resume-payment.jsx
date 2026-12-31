@@ -14,6 +14,7 @@ export function ResumePayment({
   close,
 }) {
   const free = info.freeResumes;
+  const priceUSD = info.pdfPriceUSD ?? pdfPriceUSD;
   const needsProfile = info.user && !ready;
   const first = draft.format === "docx" ? "Word" : "PDF";
   return (
@@ -40,10 +41,10 @@ export function ResumePayment({
             <small>{templates[draft.template].name}</small>
           </div>
           <strong>
-            {free ? "Free" : "$" + pdfPriceUSD + " USD"}
-            {info.paymentCurrency === "LKR" && info.paymentRateLKR
+            {free ? "Free" : "$" + priceUSD + " USD"}
+            {!free && info.paymentCurrency === "LKR" && info.paymentRateLKR
               ? " · LKR " +
-                Math.round(pdfPriceUSD * info.paymentRateLKR).toLocaleString(
+                Math.round(priceUSD * info.paymentRateLKR).toLocaleString(
                   "en-US",
                 )
               : ""}

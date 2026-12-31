@@ -1,7 +1,7 @@
 import { JobLink } from "../job-links.jsx";
 import {CareerSections} from "../digital-resume.jsx";
 import Review from "./cv-review.jsx";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Bookmark,
   BriefcaseBusiness,
@@ -24,6 +24,11 @@ import { linkedInDraft } from "../linkedin-text.js";
 import { SampleFace } from "./showcase.jsx";
 import { photoURL } from "../profile-details.js";
 import { LinkedInLink } from "../profile-details.jsx";
+import {
+  ApplicantPipelinePanel,
+  EmployerVerificationBanner,
+  StatusPill,
+} from "./pipeline-controls.jsx";
 function Avatar({ name, person }) {
   if (/^sample\d+$/.test(person?.id))
     return <SampleFace index={Number(person.id.slice(6))} />;
@@ -83,6 +88,14 @@ export default function Company({ c, api, Modal }) {
       : Object.hasOwn(tabs, params.get("tab"))
         ? params.get("tab")
         : "overview";
+  const prevTab = useRef(tab);
+  useEffect(() => {
+    if (prevTab.current !== tab) {
+      prevTab.current = tab;
+      if (live && tab === "post" && c.u?.plan?.jobs != null)
+        c.refresh().catch(() => {});
+    }
+  }, [live, tab]);
   const profile = live ? c.u.recruiter : demoCompany;
   const { posted, shortlist, sent } = live ? c.info : preview;
   const applicants = live ? c.info.applicants : candidates.filter((p) => p.job);
@@ -164,8 +177,18 @@ export default function Company({ c, api, Modal }) {
         onClick={() =>
           run(async () => {
             if (live) {
-              await api("shortlist/" + p.id, { remove: saved(p) });
+              await api("shortlist/" + p.id, {
+                remove: saved(p),
+                ...(p.job ? { jobId: p.job } : {}),
+              });
               await c.refresh();
+              c.say(
+                saved(p)
+                  ? "Removed from shortlist."
+                  : p.job
+                    ? "Candidate shortlisted and notified."
+                    : "Candidate added to shortlist.",
+              );
             } else
               patch({
                 shortlist: saved(p)
@@ -246,6 +269,9 @@ export default function Company({ c, api, Modal }) {
         )}
         {tab === "overview" && (
           <>
+            {live && (
+              <EmployerVerificationBanner c={c} api={api} profile={profile} />
+            )}
             <div className="work-stats">
               {stats.map(([label, value, Icon, page], i) => (
                 <button
@@ -493,11 +519,32 @@ export default function Company({ c, api, Modal }) {
                     )}
                   </>
                 )}
+                {live && !!person.job && (
+                  <ApplicantPipelinePanel
+                    c={c}
+                    api={api}
+                    person={person}
+                    job={posted.find((j) => j.id === person.job)}
+                    onSchedule={() => {
+                      setGuest({
+                        ...person,
+                        jobId: person.job,
+                        candidateUid: person.id,
+                      });
+                      close();
+                      c.go("company?tab=interviews&mode=call");
+                    }}
+                  />
+                )}
                 {(live || c.info.demo) && (
                   <button
                     className="btn outline fullbtn"
                     onClick={() => {
-                      setGuest(person);
+                      setGuest({
+                        ...person,
+                        ...(person.job ? { jobId: person.job } : {}),
+                        candidateUid: person.id,
+                      });
                       close();
                       c.go("company?tab=interviews&mode=call");
                     }}
