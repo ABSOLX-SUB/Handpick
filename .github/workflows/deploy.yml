@@ -85,6 +85,18 @@ jobs:
             exit 1
           fi
 
+          # Prefer zero-downtime Blue/Green nginx cutover when host nginx manages Handpick.
+          if [ -f /etc/nginx/conf.d/handpick-talent.conf ]; then
+            git fetch --prune origin main
+            # Run the latest zero-downtime deploy script from the target commit without mutating live traffic first.
+            git show "${DEPLOY_SHA}:ops/zero-downtime-deploy.sh" | tr -d '\r' > /tmp/handpick-zd-deploy.sh
+            chmod 700 /tmp/handpick-zd-deploy.sh
+            trap 'rm -f /tmp/handpick-zd-deploy.sh' EXIT
+            APP_DIR="$APP_DIR" RUN_JOB_SYNC="$RUN_JOB_SYNC" bash /tmp/handpick-zd-deploy.sh "$DEPLOY_SHA"
+            exit 0
+          fi
+
+          # Fallback for standalone Docker Compose + Caddy hosts.
           PREV_SHA=$(git rev-parse HEAD)
           echo "Previous commit: $PREV_SHA"
           echo "Target commit:   $DEPLOY_SHA"
@@ -96,7 +108,7 @@ jobs:
 
           echo "2/5 Fetching & checking out target commit..."
           git fetch --prune origin main
-          git reset --hard "$DEPLOY_SHA"
+          git checkout -B main "$DEPLOY_SHA"
 
           echo "3/5 Building & rolling containers..."
           docker compose up -d --build --remove-orphans
@@ -115,7 +127,7 @@ jobs:
           if [ "$HEALTHY" != "true" ]; then
             echo "ERROR: App failed healthcheck after deploy — rolling back to $PREV_SHA!" >&2
             docker compose logs --tail=80 app || true
-            git reset --hard "$PREV_SHA"
+            git checkout -B main "$PREV_SHA"
             docker compose up -d --build --remove-orphans
             exit 1
           fi
