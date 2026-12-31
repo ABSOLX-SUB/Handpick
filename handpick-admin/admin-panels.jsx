@@ -246,6 +246,12 @@ function TableSkeleton({ cols = 5, rows = 6 }) {
 // 1. USERS & ACCESS CONTROL PANEL
 // ============================================================================
 export function UsersPanel({ notify, currentUserId, owner }) {
+  const [viewMode, setViewMode] = useState("accounts");
+  const [verifStatus, setVerifStatus] = useState("pending");
+  const [verifData, setVerifData] = useState(null);
+  const [verifLoading, setVerifLoading] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const [rejectReason, setRejectReason] = useState("");
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
   const [offset, setOffset] = useState(0);
@@ -264,8 +270,22 @@ export function UsersPanel({ notify, currentUserId, owner }) {
   const [recTitle, setRecTitle] = useState("");
   const [recLocation, setRecLocation] = useState("");
   const [suspendReason, setSuspendReason] = useState("");
+  const [verifyReason, setVerifyReason] = useState("");
 
   const limit = 25;
+
+  async function loadVerifications(status = verifStatus) {
+    setVerifLoading(true);
+    try {
+      setVerifData(
+        await adminApi("verifications?status=" + encodeURIComponent(status)),
+      );
+    } catch (e) {
+      notify(e.message, true);
+    } finally {
+      setVerifLoading(false);
+    }
+  }
 
   async function load(nextOffset = offset) {
     setLoading(true);
@@ -295,6 +315,7 @@ export function UsersPanel({ notify, currentUserId, owner }) {
       setRecLocation(res.recruiter?.location || res.user?.location || "Colombo, Sri Lanka");
       setReason("");
       setSuspendReason(res.user?.suspended_reason || "");
+      setVerifyReason(res.recruiter?.verification_reason || "");
     } catch (e) {
       notify(e.message, true);
       setSelectedId(null);
@@ -313,12 +334,17 @@ export function UsersPanel({ notify, currentUserId, owner }) {
     load(offset);
   }, [offset]);
 
+  useEffect(() => {
+    loadVerifications(verifStatus);
+  }, [verifStatus, viewMode]);
+
   async function act(fn, okMsg) {
     setBusy(true);
     try {
       await fn();
       notify(okMsg);
       await load(offset);
+      await loadVerifications(verifStatus);
       if (selectedId) await loadDetail(selectedId);
     } catch (e) {
       notify(e.message, true);
@@ -329,9 +355,174 @@ export function UsersPanel({ notify, currentUserId, owner }) {
 
   const total = data?.total || 0;
   const items = data?.items || [];
+  const pendingVerifs = verifData?.counts?.pending || 0;
 
   return (
     <>
+      <div className="toolbar" style={{ marginBottom: 4 }}>
+        <div className="tabs" role="tablist" aria-label="Users view">
+          <button
+            type="button"
+            className={"tab-btn" + (viewMode === "accounts" ? " active" : "")}
+            onClick={() => setViewMode("accounts")}
+          >
+            All Accounts
+          </button>
+          <button
+            type="button"
+            className={"tab-btn" + (viewMode === "verifications" ? " active" : "")}
+            onClick={() => setViewMode("verifications")}
+          >
+            Employer Verifications{pendingVerifs > 0 ? ` (${pendingVerifs})` : ""}
+          </button>
+        </div>
+      </div>
+
+      {viewMode === "verifications" ? (
+        <div className="panel">
+          <div className="panel-head">
+            <div className="toolbar" style={{ width: "100%" }}>
+              <div className="tabs" role="tablist" aria-label="Verification status">
+                {[
+                  ["pending", `Pending (${verifData?.counts?.pending ?? 0})`],
+                  ["verified", `Verified (${verifData?.counts?.verified ?? 0})`],
+                  ["rejected", `Rejected (${verifData?.counts?.rejected ?? 0})`],
+                  ["all", "All Employers"],
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={"tab-btn" + (verifStatus === id ? " active" : "")}
+                    onClick={() => setVerifStatus(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="btn sm"
+                type="button"
+                onClick={() => loadVerifications(verifStatus)}
+              >
+                <RefreshCw size={14} /> Refresh
+              </button>
+            </div>
+          </div>
+          {verifLoading && !verifData ? (
+            <TableSkeleton cols={5} rows={4} />
+          ) : !verifData?.items?.length ? (
+            <div className="empty">
+              {verifStatus === "pending"
+                ? "No employer verification requests awaiting review."
+                : "No employers match this verification status."}
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Employer &amp; Account</th>
+                    <th>Domain &amp; Registration</th>
+                    <th>Submitted Details</th>
+                    <th>Status</th>
+                    <th style={{ textAlign: "right" }}>Decision</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {verifData.items.map((v) => (
+                    <tr key={v.id}>
+                      <td>
+                        <span className="cell-primary">{v.company}</span>
+                        <span className="cell-sub">
+                          {v.name} · {v.email}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="cell-primary">
+                          {v.domain ? <code>{v.domain}</code> : "No domain"}
+                        </span>
+                        <span className="cell-sub">
+                          {v.regNo ? `Reg: ${v.regNo}` : v.location}
+                        </span>
+                      </td>
+                      <td style={{ maxWidth: 320 }}>
+                        <span className="cell-sub">
+                          {v.note || "No verification note provided."}
+                        </span>
+                        {v.reason && (
+                          <span className="cell-sub">Review note: {v.reason}</span>
+                        )}
+                      </td>
+                      <td>
+                        <span
+                          className={
+                            "pill " +
+                            (v.status === "verified"
+                              ? "ok"
+                              : v.status === "pending"
+                                ? "warn"
+                                : v.status === "rejected"
+                                  ? "danger"
+                                  : "")
+                          }
+                        >
+                          {v.status === "verified" && <ShieldCheck size={12} />}
+                          {v.status}
+                        </span>
+                        {v.submittedAt && (
+                          <span className="cell-sub">{fmtDate(v.submittedAt)}</span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: "right" }}>
+                        <div className="row-actions">
+                          {v.status !== "verified" && (
+                            <button
+                              type="button"
+                              className="btn dark sm"
+                              disabled={busy}
+                              onClick={() =>
+                                act(
+                                  () =>
+                                    adminApi(`users/${encodeURIComponent(v.id)}/verify`, {
+                                      body: { status: "verified" },
+                                    }),
+                                  `Verified employer ${v.company}`,
+                                )
+                              }
+                            >
+                              <ShieldCheck size={13} /> Approve
+                            </button>
+                          )}
+                          {v.status !== "rejected" && (
+                            <button
+                              type="button"
+                              className="btn danger sm"
+                              disabled={busy}
+                              onClick={() => {
+                                setRejectTarget(v);
+                                setRejectReason(v.reason || "");
+                              }}
+                            >
+                              Reject
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn sm"
+                            onClick={() => loadDetail(v.id)}
+                          >
+                            Inspect
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="panel">
         <div className="panel-head">
           <div className="toolbar" style={{ width: "100%" }}>
@@ -428,6 +619,14 @@ export function UsersPanel({ notify, currentUserId, owner }) {
                           ) : (
                             <span className="pill">Candidate</span>
                           )}
+                          {u.isRecruiter && u.verificationStatus === "verified" && (
+                            <span className="pill ok">
+                              <ShieldCheck size={12} /> Verified
+                            </span>
+                          )}
+                          {u.isRecruiter && u.verificationStatus === "pending" && (
+                            <span className="pill warn">Verification pending</span>
+                          )}
                           {Boolean(u.visible) && <span className="pill info">Discoverable</span>}
                         </div>
                       </td>
@@ -480,6 +679,60 @@ export function UsersPanel({ notify, currentUserId, owner }) {
           </>
         )}
       </div>
+      )}
+
+      <Drawer
+        open={Boolean(rejectTarget)}
+        title={`Reject verification · ${rejectTarget?.company || ""}`}
+        onClose={() => setRejectTarget(null)}
+      >
+        {rejectTarget && (
+          <form
+            style={{ display: "grid", gap: 14 }}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await act(
+                () =>
+                  adminApi(`users/${encodeURIComponent(rejectTarget.id)}/verify`, {
+                    body: { status: "rejected", reason: rejectReason },
+                  }),
+                `Rejected verification for ${rejectTarget.company}`,
+              );
+              setRejectTarget(null);
+              setRejectReason("");
+            }}
+          >
+            <p className="cell-sub">
+              The recruiter will be notified with your reason so they can submit updated business verification details.
+            </p>
+            <div className="field">
+              <label htmlFor="reject-verif-reason">Rejection reason</label>
+              <textarea
+                id="reject-verif-reason"
+                className="textarea"
+                required
+                minLength={4}
+                maxLength={300}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="e.g. Corporate domain does not match business registration details."
+              />
+            </div>
+            <div className="row-actions" style={{ justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setRejectTarget(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn primary" disabled={busy}>
+                Reject request
+              </button>
+            </div>
+          </form>
+        )}
+      </Drawer>
 
       <Drawer
         open={Boolean(selectedId)}
@@ -544,6 +797,113 @@ export function UsersPanel({ notify, currentUserId, owner }) {
                 </div>
               </div>
             </div>
+
+            {detail.recruiter && (
+              <div className="drawer-section">
+                <div className="toolbar">
+                  <h3>Employer Verification</h3>
+                  <span
+                    className={
+                      "pill " +
+                      (detail.recruiter.verification_status === "verified"
+                        ? "ok"
+                        : detail.recruiter.verification_status === "pending"
+                          ? "warn"
+                          : detail.recruiter.verification_status === "rejected"
+                            ? "danger"
+                            : "")
+                    }
+                  >
+                    {detail.recruiter.verification_status || "unverified"}
+                  </span>
+                </div>
+                <div className="cell-sub">
+                  Domain: {detail.recruiter.verification_domain || "—"} · Reg No:{" "}
+                  {detail.recruiter.verification_reg_no || "—"}
+                  {detail.recruiter.verification_note ? (
+                    <>
+                      <br />
+                      Note: {detail.recruiter.verification_note}
+                    </>
+                  ) : null}
+                  {detail.recruiter.verified_at ? (
+                    <>
+                      <br />
+                      Verified {fmtDate(detail.recruiter.verified_at)} by{" "}
+                      {detail.recruiter.verified_by}
+                    </>
+                  ) : null}
+                </div>
+                <div className="field">
+                  <label>Review note (required to reject)</label>
+                  <input
+                    className="input"
+                    value={verifyReason}
+                    onChange={(e) => setVerifyReason(e.target.value)}
+                    placeholder="Optional approval note or rejection reason"
+                  />
+                </div>
+                <div className="row-actions">
+                  {detail.recruiter.verification_status !== "verified" && (
+                    <button
+                      type="button"
+                      className="btn dark sm"
+                      disabled={busy}
+                      onClick={() =>
+                        act(
+                          () =>
+                            adminApi(
+                              `users/${encodeURIComponent(detail.user.id)}/verify`,
+                              { body: { status: "verified", reason: verifyReason } },
+                            ),
+                          `Verified ${detail.recruiter.company}`,
+                        )
+                      }
+                    >
+                      <ShieldCheck size={14} /> Approve Verified Badge
+                    </button>
+                  )}
+                  {detail.recruiter.verification_status !== "rejected" && (
+                    <button
+                      type="button"
+                      className="btn danger sm"
+                      disabled={busy || verifyReason.trim().length < 4}
+                      onClick={() =>
+                        act(
+                          () =>
+                            adminApi(
+                              `users/${encodeURIComponent(detail.user.id)}/verify`,
+                              { body: { status: "rejected", reason: verifyReason } },
+                            ),
+                          `Rejected verification for ${detail.recruiter.company}`,
+                        )
+                      }
+                    >
+                      Reject
+                    </button>
+                  )}
+                  {detail.recruiter.verification_status === "verified" && (
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={busy}
+                      onClick={() =>
+                        act(
+                          () =>
+                            adminApi(
+                              `users/${encodeURIComponent(detail.user.id)}/verify`,
+                              { body: { status: "unverified", reason: verifyReason } },
+                            ),
+                          `Removed verified badge from ${detail.recruiter.company}`,
+                        )
+                      }
+                    >
+                      Revoke verification
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {owner && (
             <div className="drawer-section">
@@ -1600,14 +1960,27 @@ export function OrdersPanel({ notify }) {
 }
 
 // ============================================================================
-// 4. MODERATION PANEL (REVIEWS, INTERVIEWS, BOOKINGS, LINKEDIN & MAIL)
+// 4. MODERATION PANEL (JOB REPORTS, REVIEWS, INTERVIEWS, BOOKINGS, LINKEDIN & MAIL)
 // ============================================================================
-export function ModerationPanel({ notify }) {
-  const [sub, setSub] = useState("reviews");
+const REPORT_REASON_LABELS = {
+  scam: "Scam / fraud",
+  misleading: "Misleading",
+  expired: "Expired",
+  discriminatory: "Discriminatory",
+  spam: "Spam",
+  other: "Other",
+};
+
+export function ModerationPanel({ notify, owner = false }) {
+  const [sub, setSub] = useState("job_reports");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [openReportsOnly, setOpenReportsOnly] = useState(true);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [resolveTarget, setResolveTarget] = useState(null);
+  const [resolveAction, setResolveAction] = useState("close_job");
+  const [resolveNote, setResolveNote] = useState("");
 
   async function load() {
     setLoading(true);
@@ -1637,12 +2010,20 @@ export function ModerationPanel({ notify }) {
     }
   }
 
+  const allReports = data?.jobReports || [];
+  const openReportsCount = allReports.filter((r) => r.status === "open").length;
+  const shownReports = openReportsOnly
+    ? allReports.filter((r) => r.status === "open")
+    : allReports;
+
   return (
+    <>
     <div className="panel">
       <div className="panel-head">
         <div className="toolbar" style={{ width: "100%" }}>
           <div className="tabs">
             {[
+              ["job_reports", `Job Reports (${openReportsCount})`],
               ["reviews", `Company Reviews (${data?.reviews?.length ?? 0})`],
               ["interviews", `AI Interviews (${data?.voiceInterviews?.length ?? 0})`],
               ["bookings", `Bookings (${data?.bookings?.length ?? 0})`],
@@ -1660,6 +2041,16 @@ export function ModerationPanel({ notify }) {
             ))}
           </div>
           <div className="toolbar-group">
+            {sub === "job_reports" && (
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={openReportsOnly}
+                  onChange={(e) => setOpenReportsOnly(e.target.checked)}
+                />
+                Open only
+              </label>
+            )}
             {sub === "reviews" && (
               <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
                 <input
@@ -1679,6 +2070,121 @@ export function ModerationPanel({ notify }) {
 
       {loading && !data ? (
         <TableSkeleton cols={5} rows={5} />
+      ) : sub === "job_reports" ? (
+        !shownReports.length ? (
+          <div className="empty">
+            {openReportsOnly
+              ? "No open job abuse reports in the moderation queue."
+              : "No job abuse reports submitted yet."}
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Reported Job</th>
+                  <th>Reason &amp; Details</th>
+                  <th>Reporter / Owner</th>
+                  <th>Status</th>
+                  <th style={{ textAlign: "right" }}>Moderation</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shownReports.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <span className="cell-primary">
+                        #{r.job_id} · {r.jobTitle}
+                      </span>
+                      <span className="cell-sub">
+                        {r.jobCompany} · {r.jobLocation} ·{" "}
+                        {r.jobActive ? "Active" : "Closed"}
+                      </span>
+                    </td>
+                    <td style={{ maxWidth: 340 }}>
+                      <span className="pill danger">
+                        <AlertTriangle size={12} />{" "}
+                        {REPORT_REASON_LABELS[r.reason] || r.reason}
+                      </span>
+                      {r.details && (
+                        <span className="cell-sub" style={{ marginTop: 4 }}>
+                          {r.details}
+                        </span>
+                      )}
+                      {r.resolution_note && (
+                        <span className="cell-sub">
+                          Resolution: {r.resolution_note} ({r.resolved_by})
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <span className="cell-primary">
+                        By: {r.reporterEmail || r.reporter_uid}
+                      </span>
+                      <span className="cell-sub">
+                        Owner: {r.ownerEmail || "Imported feed"}
+                        {r.ownerSuspended ? " (Suspended)" : ""}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className={
+                          "pill " +
+                          (r.status === "open"
+                            ? "warn"
+                            : r.status === "actioned"
+                              ? "ok"
+                              : "")
+                        }
+                      >
+                        {r.status}
+                      </span>
+                      <span className="cell-sub">{fmtDate(r.created)}</span>
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      {r.status === "open" ? (
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn sm"
+                            disabled={busy}
+                            onClick={() =>
+                              act(
+                                () =>
+                                  adminApi(`job-reports/${r.id}/resolve`, {
+                                    body: { action: "dismiss" },
+                                  }),
+                                `Dismissed report #${r.id}`,
+                              )
+                            }
+                          >
+                            Dismiss
+                          </button>
+                          <button
+                            type="button"
+                            className="btn dark sm"
+                            disabled={busy}
+                            onClick={() => {
+                              setResolveTarget(r);
+                              setResolveAction("close_job");
+                              setResolveNote("");
+                            }}
+                          >
+                            Take action
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="cell-sub">
+                          {r.resolution_action || r.status}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
       ) : sub === "reviews" ? (
         !data?.reviews?.length ? (
           <div className="empty">
@@ -1956,6 +2462,86 @@ export function ModerationPanel({ notify }) {
         </div>
       )}
     </div>
+
+    <Drawer
+      open={Boolean(resolveTarget)}
+      title={`Resolve report #${resolveTarget?.id || ""} · ${resolveTarget?.jobTitle || ""}`}
+      onClose={() => setResolveTarget(null)}
+    >
+      {resolveTarget && (
+        <form
+          style={{ display: "grid", gap: 14 }}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await act(
+              () =>
+                adminApi(`job-reports/${resolveTarget.id}/resolve`, {
+                  body: { action: resolveAction, note: resolveNote },
+                }),
+              `Resolved report #${resolveTarget.id} (${resolveAction})`,
+            );
+            setResolveTarget(null);
+            setResolveNote("");
+          }}
+        >
+          <div className="banner warn">
+            <span>
+              <strong>{resolveTarget.jobTitle}</strong> at {resolveTarget.jobCompany} — reported for{" "}
+              <strong>{REPORT_REASON_LABELS[resolveTarget.reason] || resolveTarget.reason}</strong>.
+            </span>
+          </div>
+          {resolveTarget.details && (
+            <p className="cell-sub">Reporter note: {resolveTarget.details}</p>
+          )}
+          <div className="field">
+            <label htmlFor="report-action-select">Moderation action</label>
+            <select
+              id="report-action-select"
+              className="select"
+              value={resolveAction}
+              onChange={(e) => setResolveAction(e.target.value)}
+            >
+              <option value="close_job">Close job listing &amp; notify employer</option>
+              <option value="delete_job">Permanently delete job listing</option>
+              {owner && resolveTarget.jobOwner && (
+                <option value="suspend_owner">
+                  Close job &amp; suspend employer account
+                </option>
+              )}
+              <option value="dismiss">Dismiss report (keep job live)</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="report-resolution-note">Resolution note</label>
+            <textarea
+              id="report-resolution-note"
+              className="textarea"
+              maxLength={300}
+              value={resolveNote}
+              onChange={(e) => setResolveNote(e.target.value)}
+              placeholder="Recorded in the audit log and sent to the employer if closed."
+            />
+          </div>
+          <div className="row-actions" style={{ justifyContent: "flex-end" }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setResolveTarget(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className={"btn " + (resolveAction === "dismiss" ? "dark" : "primary")}
+              disabled={busy}
+            >
+              {busy ? "Applying…" : "Apply action"}
+            </button>
+          </div>
+        </form>
+      )}
+    </Drawer>
+    </>
   );
 }
 
@@ -2246,20 +2832,43 @@ export function OperationsPanel({ notify }) {
 // ============================================================================
 export function PricingPanel({ notify }) {
   const [plans, setPlans] = useState(null);
+  const [seekerPlans, setSeekerPlans] = useState(null);
+  const [trialDays, setTrialDays] = useState("");
+  const [meta, setMeta] = useState(null);
   const [error, setError] = useState("");
+  const [seekerError, setSeekerError] = useState("");
   const [saving, setSaving] = useState(false);
-  const show = (settings) =>
+  const [savingSeeker, setSavingSeeker] = useState(false);
+
+  const hydrateRecruiter = (list) =>
     setPlans(
-      settings.plans.map((plan) => ({
+      list.map((plan) => ({
         ...plan,
         monthlyUSD: String(plan.monthlyUSD),
         jobs: plan.jobs === null ? "" : String(plan.jobs),
+        description: plan.description || "",
+      })),
+    );
+
+  const hydrateSeeker = (list) =>
+    setSeekerPlans(
+      list.map((plan) => ({
+        ...plan,
+        priceUSD: String(plan.priceUSD),
+        freeOverride: Boolean(plan.freeOverride),
+        active: Boolean(plan.active),
+        description: plan.description || "",
       })),
     );
 
   useEffect(() => {
-    adminApi("settings")
-      .then((res) => show(res.settings))
+    adminApi("plans")
+      .then((res) => {
+        hydrateRecruiter(res.recruiterPlans);
+        hydrateSeeker(res.seekerPlans);
+        setTrialDays(res.freeTrialDays ?? "");
+        setMeta(res);
+      })
       .catch((e) => notify(e.message, true));
   }, []);
 
@@ -2270,21 +2879,33 @@ export function PricingPanel({ notify }) {
       ),
     );
 
+  const changeSeeker = (id, field, transform) => (e) => {
+    const val = transform ? transform(e) : e.target.value;
+    setSeekerPlans(
+      seekerPlans.map((plan) =>
+        plan.id === id ? { ...plan, [field]: val } : plan,
+      ),
+    );
+  };
+
   async function save(e) {
     e.preventDefault();
     setSaving(true);
     setError("");
     try {
-      const res = await adminApi("settings", {
+      const res = await adminApi("plans", {
         method: "PUT",
         body: {
-          recruiter_plans: plans.map(({ monthlyUSD, jobs }) => ({
+          recruiterPlans: plans.map(({ monthlyUSD, jobs, description }) => ({
             monthlyUSD: Number(monthlyUSD),
             jobs: jobs.trim() ? Number(jobs) : null,
+            description: description.trim(),
           })),
+          freeTrialDays: trialDays,
         },
       });
-      show(res.settings);
+      hydrateRecruiter(res.recruiterPlans);
+      setTrialDays(res.freeTrialDays ?? "");
       notify("Prices updated. New customers pay these from now on.");
     } catch (err) {
       setError(err.message);
@@ -2293,68 +2914,230 @@ export function PricingPanel({ notify }) {
     }
   }
 
-  if (!plans)
+  async function saveSeeker(e) {
+    e.preventDefault();
+    setSavingSeeker(true);
+    setSeekerError("");
+    try {
+      const res = await adminApi("plans", {
+        method: "PUT",
+        body: {
+          seekerPlans: seekerPlans.map((p) => ({
+            id: p.id,
+            name: p.name.trim(),
+            priceUSD: Number(p.priceUSD),
+            freeOverride: Boolean(p.freeOverride),
+            active: Boolean(p.active),
+            description: p.description.trim(),
+            features: p.features,
+          })),
+        },
+      });
+      hydrateSeeker(res.seekerPlans);
+      notify("Job Seeker plans updated live across Handpick.");
+    } catch (err) {
+      setSeekerError(err.message);
+    } finally {
+      setSavingSeeker(false);
+    }
+  }
+
+  if (!plans || !seekerPlans)
     return (
       <div className="panel">
-        <TableSkeleton cols={3} rows={3} />
+        <TableSkeleton cols={3} rows={4} />
       </div>
     );
 
   return (
-    <form className="panel pricing" onSubmit={save}>
-      <div className="panel-head">
-        <h2>Recruiter plans</h2>
-        <button type="submit" className="btn primary sm" disabled={saving}>
-          <Save size={14} /> {saving ? "Saving…" : "Save prices"}
-        </button>
-      </div>
-      <div className="panel-body">
-        {plans.map((plan) => (
-          <fieldset className="plan-row" key={plan.id}>
-            <legend>{plan.name}</legend>
-            <div className="field">
-              <label htmlFor={plan.id + "-price"}>Price per month (USD)</label>
-              <input
-                id={plan.id + "-price"}
-                className="input"
-                type="number"
-                inputMode="numeric"
-                min="1"
-                max="10000"
-                step="1"
-                required
-                value={plan.monthlyUSD}
-                onChange={change(plan.id, "monthlyUSD")}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={plan.id + "-jobs"}>Active jobs allowed</label>
-              <input
-                id={plan.id + "-jobs"}
-                className="input"
-                type="number"
-                inputMode="numeric"
-                min="1"
-                max="1000"
-                step="1"
-                placeholder="Unlimited"
-                value={plan.jobs}
-                onChange={change(plan.id, "jobs")}
-              />
-            </div>
-          </fieldset>
-        ))}
-        {error && (
-          <div className="banner danger" role="alert">
-            <span>{error}</span>
+    <div className="pricing-stack">
+      <form className="panel pricing" onSubmit={save}>
+        <div className="panel-head">
+          <div>
+            <h2>Recruiter plans · Handpick Talent</h2>
+            <span className="cell-sub">
+              Monthly USD pricing &amp; active job posting limits
+              {meta?.paymentCurrency === "LKR" && meta?.paymentRateLKR
+                ? ` · OnePay rate: 1 USD = LKR ${meta.paymentRateLKR}`
+                : ""}
+            </span>
           </div>
-        )}
-        <p className="cell-sub">
-          Leave active jobs empty for unlimited. Changes apply to new purchases.
-          Current customers keep the plan they paid for until it ends.
-        </p>
-      </div>
-    </form>
+          <button type="submit" className="btn primary sm" disabled={saving}>
+            <Save size={14} /> {saving ? "Saving…" : "Save prices"}
+          </button>
+        </div>
+        <div className="panel-body">
+          {plans.map((plan) => (
+            <fieldset className="plan-row" key={plan.id}>
+              <legend>{plan.name}</legend>
+              <div className="field">
+                <label htmlFor={plan.id + "-price"}>Price per month (USD)</label>
+                <input
+                  id={plan.id + "-price"}
+                  className="input"
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  max="10000"
+                  step="1"
+                  required
+                  value={plan.monthlyUSD}
+                  onChange={change(plan.id, "monthlyUSD")}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={plan.id + "-jobs"}>Active jobs allowed</label>
+                <input
+                  id={plan.id + "-jobs"}
+                  className="input"
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  max="1000"
+                  step="1"
+                  placeholder="Unlimited"
+                  value={plan.jobs}
+                  onChange={change(plan.id, "jobs")}
+                />
+              </div>
+            </fieldset>
+          ))}
+          <div className="control-row" style={{ marginTop: 6 }}>
+            <div>
+              <strong>Recruiter free trial duration</strong>
+              <span>Applied to newly onboarding employers on Handpick Talent.</span>
+            </div>
+            <select
+              aria-label="Recruiter free trial duration"
+              className="select"
+              value={trialDays}
+              onChange={(e) => setTrialDays(e.target.value)}
+            >
+              <option value="">Inherit server default ({meta?.effectiveTrialDays ?? 14} days)</option>
+              <option value="14">14 days</option>
+              <option value="7">7 days</option>
+              <option value="0">Disabled (0 days)</option>
+            </select>
+          </div>
+          {error && (
+            <div className="banner danger" role="alert" style={{ marginTop: 12 }}>
+              <span>{error}</span>
+            </div>
+          )}
+          <p className="cell-sub">
+            Leave active jobs empty for unlimited. Changes apply to new purchases.
+            Current customers keep the plan they paid for until it ends.
+          </p>
+        </div>
+      </form>
+
+      <form className="panel pricing" onSubmit={saveSeeker}>
+        <div className="panel-head">
+          <div>
+            <h2>Candidate plans · Handpick Job Seeker</h2>
+            <span className="cell-sub">
+              Resume export pricing and optional Job Seeker Pro subscription
+            </span>
+          </div>
+          <button
+            type="submit"
+            className="btn dark sm"
+            disabled={savingSeeker}
+          >
+            <Save size={14} /> {savingSeeker ? "Saving…" : "Save candidate plans"}
+          </button>
+        </div>
+        <div className="panel-body">
+          {seekerPlans.map((plan) => (
+            <fieldset className="seeker-plan-box" key={plan.id}>
+              <legend>
+                {plan.name}{" "}
+                <span className="pill">
+                  {plan.interval === "one_time" ? "One-time" : "Monthly"}
+                </span>
+              </legend>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor={`seeker-${plan.id}-name`}>Display name</label>
+                  <input
+                    id={`seeker-${plan.id}-name`}
+                    className="input"
+                    required
+                    maxLength={60}
+                    value={plan.name}
+                    onChange={changeSeeker(plan.id, "name")}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor={`seeker-${plan.id}-price`}>
+                    Price (USD{plan.interval === "monthly" ? " / month" : ""})
+                  </label>
+                  <input
+                    id={`seeker-${plan.id}-price`}
+                    className="input num"
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    max="500"
+                    step="1"
+                    required
+                    value={plan.priceUSD}
+                    onChange={changeSeeker(plan.id, "priceUSD")}
+                  />
+                </div>
+                <div className="field full">
+                  <label htmlFor={`seeker-${plan.id}-desc`}>Description</label>
+                  <input
+                    id={`seeker-${plan.id}-desc`}
+                    className="input"
+                    maxLength={200}
+                    value={plan.description}
+                    onChange={changeSeeker(plan.id, "description")}
+                  />
+                </div>
+                <div className="field full">
+                  {plan.id === "resume_pack" ? (
+                    <label className="gate-check">
+                      <input
+                        type="checkbox"
+                        checked={plan.freeOverride}
+                        onChange={changeSeeker(
+                          plan.id,
+                          "freeOverride",
+                          (e) => e.target.checked,
+                        )}
+                      />
+                      Offer resume PDF &amp; Word downloads free for all job seekers
+                    </label>
+                  ) : (
+                    <label className="gate-check">
+                      <input
+                        type="checkbox"
+                        checked={plan.active}
+                        onChange={changeSeeker(
+                          plan.id,
+                          "active",
+                          (e) => e.target.checked,
+                        )}
+                      />
+                      Enable Job Seeker Pro subscription in candidate accounts
+                    </label>
+                  )}
+                </div>
+              </div>
+            </fieldset>
+          ))}
+          {seekerError && (
+            <div className="banner danger" role="alert" style={{ marginTop: 12 }}>
+              <span>{seekerError}</span>
+            </div>
+          )}
+          <p className="cell-sub">
+            Resume export pricing updates immediately across the Resume Builder and checkout flow.
+          </p>
+        </div>
+      </form>
+    </div>
   );
 }
 

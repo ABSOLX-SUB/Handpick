@@ -148,8 +148,11 @@ export function useAccount() {
     [notice, say] = state(""),
     [busy, setBusy] = state(false),
     [version, update] = state(0);
-  async function refresh() {
+  const lastFetched = ref(0);
+  async function refresh(staleMs = 0) {
+    if (staleMs && Date.now() - lastFetched.current < staleMs) return info;
     let d = await api("me");
+    lastFetched.current = Date.now();
     setInfo(d);
     update((n) => n + 1);
     return d;

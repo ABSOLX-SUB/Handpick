@@ -700,7 +700,34 @@ table.data tbody tr:hover {
 
 .team,
 .pricing {
-  max-width: 720px;
+  max-width: 780px;
+}
+
+.pricing-stack {
+  display: grid;
+  gap: 20px;
+}
+
+.seeker-plan-box {
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 0 0 18px;
+  margin: 0 0 18px;
+  background: transparent;
+}
+
+.seeker-plan-box:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+}
+
+.seeker-plan-box legend {
+  padding: 0 0 10px;
+  font-weight: 620;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .plan-row {

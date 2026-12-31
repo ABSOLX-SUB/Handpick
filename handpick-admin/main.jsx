@@ -140,7 +140,7 @@ function OverviewPanel({ notify, onNavigate }) {
           <span className="kpi-label">Active Recruiter Pro</span>
           <strong className="kpi-val num">{kpis.activePro.toLocaleString()}</strong>
           <span className="kpi-sub">
-            {kpis.activeTrials} active trials · {kpis.suspendedUsers} suspended
+            {kpis.verifiedRecruiters || 0} verified · {kpis.pendingVerifications || 0} pending review
           </span>
         </div>
         <div className="kpi-cell">
@@ -158,17 +158,19 @@ function OverviewPanel({ notify, onNavigate }) {
           </span>
         </div>
         <div className="kpi-cell">
-          <span className="kpi-label">Candidate Activity</span>
+          <span className="kpi-label">Hiring Pipeline</span>
           <strong className="kpi-val num">{kpis.applications.toLocaleString()}</strong>
           <span className="kpi-sub">
-            apps · {kpis.resumeDownloads} resumes · {kpis.invites} invites
+            apps · {kpis.shortlistedApps || 0} shortlisted · {kpis.bookings || 0} interviews
           </span>
         </div>
         <div className="kpi-cell">
           <span className="kpi-label">Moderation &amp; Queues</span>
-          <strong className="kpi-val num">{kpis.flaggedReviews}</strong>
+          <strong className="kpi-val num">
+            {(kpis.flaggedReviews || 0) + (kpis.openJobReports || 0)}
+          </strong>
           <span className="kpi-sub">
-            flagged reviews · {kpis.voiceInterviews} active AI interviews
+            {kpis.openJobReports || 0} job reports · {kpis.flaggedReviews || 0} flagged reviews
           </span>
         </div>
       </div>
@@ -456,6 +458,7 @@ function AdminApp() {
   const [compact, setCompact] = useState(false);
   const [toast, setToast] = useState(null);
   const [flagCount, setFlagCount] = useState(0);
+  const [pendingVerifCount, setPendingVerifCount] = useState(0);
   const mobileNavRef = useRef(null);
 
   const authError = new URLSearchParams(location.search).get("error");
@@ -480,7 +483,12 @@ function AdminApp() {
       setMe(data);
       if (next.verified && next.role === "owner") {
         adminApi("overview")
-          .then((ov) => setFlagCount(ov?.kpis?.flaggedReviews || 0))
+          .then((ov) => {
+            setFlagCount(
+              (ov?.kpis?.flaggedReviews || 0) + (ov?.kpis?.openJobReports || 0),
+            );
+            setPendingVerifCount(ov?.kpis?.pendingVerifications || 0);
+          })
           .catch(() => {});
       }
     } catch {
@@ -635,6 +643,9 @@ function AdminApp() {
               {!iconsOnly && id === "moderation" && flagCount > 0 && (
                 <span className="adm-nav-badge">{flagCount}</span>
               )}
+              {!iconsOnly && id === "users" && pendingVerifCount > 0 && (
+                <span className="adm-nav-badge">{pendingVerifCount}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -723,7 +734,9 @@ function AdminApp() {
           {tab === "jobs" && <JobsPanel notify={notify} owner={gate.role === "owner"} />}
           {tab === "orders" && <OrdersPanel notify={notify} />}
           {tab === "pricing" && <PricingPanel notify={notify} />}
-          {tab === "moderation" && <ModerationPanel notify={notify} />}
+          {tab === "moderation" && (
+            <ModerationPanel notify={notify} owner={gate.role === "owner"} />
+          )}
           {tab === "operations" && <OperationsPanel notify={notify} />}
           {tab === "controls" && <ControlsPanel notify={notify} />}
           {tab === "team" && <TeamPanel notify={notify} />}

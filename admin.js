@@ -7,7 +7,18 @@ import { address } from "./mail.js";
 import { countryOf } from "./regions.js";
 import { linkedInDraft } from "./linkedin-text.js";
 import { trialLength } from "./config.js";
-import { grantMonth, plansSetting, recruiterPlans } from "./recruiter-plans.js";
+import {
+  grantMonth,
+  plansSetting,
+  recruiterPlans,
+  seekerPlans,
+  seekerPlansSetting,
+} from "./recruiter-plans.js";
+import {
+  initHiringPipelineSchema,
+  notifyUser,
+  VERIFICATION_STATUSES,
+} from "./hiring-pipeline.js";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 
@@ -21,6 +32,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   ai_writing_enabled: "true",
   free_trial_days: "",
   recruiter_plans: "",
+  seeker_plans: "",
 });
 
 const SETTING_VALIDATORS = {
@@ -41,6 +53,7 @@ const SETTING_VALIDATORS = {
   free_trial_days: (v) =>
     ["", "0", "7", "14"].includes(String(v)) ? String(v) : null,
   recruiter_plans: plansSetting,
+  seeker_plans: seekerPlansSetting,
 };
 
 export function parseAdminEmails(env = process.env) {
@@ -115,6 +128,7 @@ export function initAdminSchema(db) {
       db.exec(`ALTER TABLE users ADD COLUMN ${col} ${def}`);
     }
   }
+  initHiringPipelineSchema(db);
 }
 
 export function getPlatformSettings(db, env = process.env) {
@@ -127,6 +141,8 @@ export function getPlatformSettings(db, env = process.env) {
     map.free_trial_days !== ""
       ? Number(map.free_trial_days)
       : trialLength(env);
+  const parsedSeekerPlans = seekerPlans(map.seeker_plans);
+  const resumePack = parsedSeekerPlans.find((p) => p.id === "resume_pack");
   return {
     ...map,
     maintenanceMode: map.maintenance_mode === "true",
@@ -136,6 +152,9 @@ export function getPlatformSettings(db, env = process.env) {
     aiWritingEnabled: map.ai_writing_enabled !== "false",
     effectiveTrialDays,
     plans: recruiterPlans(map.recruiter_plans),
+    seekerPlans: parsedSeekerPlans,
+    pdfPriceUSD: resumePack?.priceUSD ?? 2,
+    resumeFreeOverride: resumePack?.freeOverride === true,
   };
 }
 
@@ -221,6 +240,10 @@ export function installAdmin({
 }) {
   initAdminSchema(db);
 
+  const optText = (x, max = 300) => {
+    if (x == null || String(x).trim() === "") return "";
+    return clean(String(x), max);
+  };
   const lower = (email) => String(email || "").trim().toLowerCase();
   const roleOf = (user) => {
     if (isAdminUser(user, env, demo)) return "owner";
@@ -382,6 +405,11 @@ export function installAdmin({
       resumeDownloads: safeCount(db, "SELECT count(*) n FROM downloads WHERE paid=1"),
       reviews: safeCount(db, "SELECT count(*) n FROM reviews"),
       flaggedReviews: safeCount(db, "SELECT count(DISTINCT review) n FROM review_flags"),
+      openJobReports: safeCount(db, "SELECT count(*) n FROM job_reports WHERE status='open'"),
+      pendingVerifications: safeCount(db, "SELECT count(*) n FROM recruiters WHERE verification_status='pending'"),
+      verifiedRecruiters: safeCount(db, "SELECT count(*) n FROM recruiters WHERE verification_status='verified'"),
+      shortlistedApps: safeCount(db, "SELECT count(*) n FROM application_tracking WHERE status='shortlisted'"),
+      sharedFeedback: safeCount(db, "SELECT count(*) n FROM application_feedback WHERE shared=1"),
       voiceInterviews: safeCount(db, "SELECT count(*) n FROM voice_interviews WHERE active=1 AND expires>?", now),
       voiceResponses: safeCount(db, "SELECT count(*) n FROM voice_responses"),
       bookings: safeCount(db, "SELECT count(*) n FROM interview_bookings"),
@@ -460,6 +488,8 @@ export function installAdmin({
       args.push(now);
     } else if (filter === "candidates") where.push("u.role IS NOT NULL AND u.role <> ''");
     else if (filter === "suspended") where.push("coalesce(u.suspended,0)=1");
+    else if (filter === "pending_verification") where.push("r.verification_status='pending'");
+    else if (filter === "verified") where.push("r.verification_status='verified'");
 
     const baseSql = `FROM users u LEFT JOIN recruiters r ON r.id=u.id WHERE ${where.join(" AND ")}`;
     const total = Number(one(`SELECT count(*) n ${baseSql}`, ...args)?.n || 0);
@@ -467,6 +497,7 @@ export function installAdmin({
       `SELECT u.id, u.email, u.name, u.role, u.location, u.visible, u.until, u.sub, u.customer,
               u.aiConsent, coalesce(u.suspended,0) suspended, u.suspended_reason, u.suspended_at,
               r.company, r.title recruiterTitle, r.location recruiterLocation,
+              coalesce(r.verification_status,'unverified') verificationStatus,
               (SELECT count(*) FROM jobs j WHERE j.owner=u.id) jobsCount,
               (SELECT count(*) FROM actions a WHERE a.uid=u.id AND a.kind='apply') appsCount,
               (SELECT count(*) FROM sessions s WHERE s.uid=u.id AND s.expires>?) activeSessions,
@@ -567,7 +598,12 @@ export function installAdmin({
       const rLocation = clean(b.recruiter.location || existingRec?.location || "Colombo, Sri Lanka");
       check(rCompany, "Company name is required for a recruiter profile.");
       run(
-        "INSERT OR REPLACE INTO recruiters(id, name, company, title, location) VALUES(?,?,?,?,?)",
+        `INSERT INTO recruiters(id, name, company, title, location) VALUES(?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET
+           name=excluded.name,
+           company=excluded.company,
+           title=excluded.title,
+           location=excluded.location`,
         id,
         rName,
         rCompany,
@@ -596,7 +632,7 @@ export function installAdmin({
         "user",
         id,
         `Granted +${days} days Pro access to ${user.email}`,
-        { days, until: nextUntil, reason: clean(b.reason || "", 240) },
+        { days, until: nextUntil, reason: optText(b.reason, 240) },
       );
     } else if (action === "set_until") {
       const ts = Number(b.until);
@@ -609,7 +645,7 @@ export function installAdmin({
         "user",
         id,
         `Set Pro expiration for ${user.email}`,
-        { until: nextUntil, reason: clean(b.reason || "", 240) },
+        { until: nextUntil, reason: optText(b.reason, 240) },
       );
     } else if (action === "revoke") {
       nextUntil = 0;
@@ -620,7 +656,7 @@ export function installAdmin({
         "user",
         id,
         `Revoked Pro access for ${user.email}`,
-        { previousUntil: user.until, reason: clean(b.reason || "", 240) },
+        { previousUntil: user.until, reason: optText(b.reason, 240) },
       );
     } else if (action === "reset_trial") {
       run("DELETE FROM trials WHERE id=?", id);
@@ -630,7 +666,7 @@ export function installAdmin({
         "user",
         id,
         `Reset free trial eligibility for ${user.email}`,
-        { reason: clean(b.reason || "", 240) },
+        { reason: optText(b.reason, 240) },
       );
     } else if (action === "upsert_recruiter") {
       check(b.recruiter, "Provide recruiter company details.");
@@ -654,7 +690,7 @@ export function installAdmin({
     check(user, "User not found.", 404);
     mayChange(req, { ...user, suspended: 0 });
     const suspend = req.body?.suspended === true;
-    const reason = clean(req.body?.reason || "", 240);
+    const reason = optText(req.body?.reason, 240);
     if (suspend) {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -1079,7 +1115,396 @@ export function installAdmin({
        LEFT JOIN users t ON t.id=m.target
        ORDER BY m.created DESC LIMIT 40`,
     );
-    res.json({ reviews, voiceInterviews, bookings, linkedinPosts, mailLogs });
+    const jobReports = all(
+      `SELECT jr.id, jr.job_id, jr.reporter_uid, jr.reason, jr.details, jr.status,
+              jr.resolution_action, jr.resolution_note, jr.resolved_by, jr.resolved_at, jr.created,
+              j.title AS jobTitle, j.company AS jobCompany, j.location AS jobLocation,
+              j.active AS jobActive, j.owner AS jobOwner,
+              u.email AS reporterEmail, u.name AS reporterName,
+              ou.email AS ownerEmail, coalesce(ou.suspended,0) AS ownerSuspended,
+              (SELECT count(*) FROM job_reports x WHERE x.job_id=jr.job_id AND x.status='open') AS openCount
+       FROM job_reports jr
+       JOIN jobs j ON j.id=jr.job_id
+       LEFT JOIN users u ON u.id=jr.reporter_uid
+       LEFT JOIN users ou ON ou.id=j.owner
+       ORDER BY CASE WHEN jr.status='open' THEN 0 ELSE 1 END, jr.created DESC
+       LIMIT 80`,
+    );
+    res.json({ reviews, jobReports, voiceInterviews, bookings, linkedinPosts, mailLogs });
+  });
+
+  // =========================================================================
+  // 5B. RECRUITER VERIFICATION QUEUE & JOB ABUSE REPORTS RESOLUTION
+  // =========================================================================
+  app.get("/api/admin/verifications", auth, can("users"), readLimit, (req, res) => {
+    const status = String(req.query.status || "pending");
+    const where = ["1=1"];
+    const args = [];
+    if (VERIFICATION_STATUSES.includes(status)) {
+      where.push("coalesce(r.verification_status,'unverified')=?");
+      args.push(status);
+    }
+    const now = Date.now();
+    const items = all(
+      `SELECT r.id, r.name, r.company, r.title, r.location,
+              coalesce(r.verification_status,'unverified') AS status,
+              r.verification_domain AS domain,
+              r.verification_reg_no AS regNo,
+              r.verification_note AS note,
+              r.verification_reason AS reason,
+              r.verification_submitted_at AS submittedAt,
+              r.verified_at AS verifiedAt,
+              r.verified_by AS verifiedBy,
+              u.email, u.until, coalesce(u.suspended,0) AS suspended,
+              (SELECT count(*) FROM jobs j WHERE j.owner=r.id AND j.active=1) AS activeJobs
+       FROM recruiters r
+       JOIN users u ON u.id=r.id
+       WHERE ${where.join(" AND ")}
+       ORDER BY CASE WHEN r.verification_status='pending' THEN 0 ELSE 1 END,
+                coalesce(r.verification_submitted_at, r.verified_at, 0) DESC
+       LIMIT 100`,
+      ...args,
+    ).map((row) => ({
+      ...row,
+      isPro: row.until > now && !row.suspended,
+    }));
+    const counts = {
+      pending: safeCount(db, "SELECT count(*) n FROM recruiters WHERE verification_status='pending'"),
+      verified: safeCount(db, "SELECT count(*) n FROM recruiters WHERE verification_status='verified'"),
+      rejected: safeCount(db, "SELECT count(*) n FROM recruiters WHERE verification_status='rejected'"),
+      unverified: safeCount(db, "SELECT count(*) n FROM recruiters WHERE coalesce(verification_status,'unverified')='unverified'"),
+    };
+    res.json({ items, counts });
+  });
+
+  app.post("/api/admin/users/:id/verify", auth, can("users"), writeLimit, (req, res) => {
+    const id = String(req.params.id || "");
+    const rec = one(
+      "SELECT r.*, u.email FROM recruiters r JOIN users u ON u.id=r.id WHERE r.id=?",
+      id,
+    );
+    check(rec, "Recruiter profile not found.", 404);
+    const status = String(req.body?.status || "").trim();
+    check(
+      ["verified", "rejected", "unverified"].includes(status),
+      "Choose verified, rejected, or unverified.",
+    );
+    const reason = optText(req.body?.reason, 300);
+    check(
+      status !== "rejected" || reason.length >= 4,
+      "Provide a short reason when rejecting verification.",
+    );
+    const now = Date.now();
+    run(
+      `UPDATE recruiters
+       SET verification_status=?,
+           verification_reason=?,
+           verified_at=CASE WHEN ?='verified' THEN ? ELSE NULL END,
+           verified_by=CASE WHEN ?='verified' THEN ? ELSE NULL END
+       WHERE id=?`,
+      status,
+      reason || null,
+      status,
+      now,
+      status,
+      String(req.user.email || ""),
+      id,
+    );
+    audit(
+      req,
+      "recruiter.verify",
+      "recruiter",
+      id,
+      `Set verification for ${rec.company} (${rec.email}) to ${status}`,
+      { status, reason, company: rec.company },
+    );
+    if (status === "verified" || status === "rejected") {
+      notifyUser(db, {
+        uid: id,
+        kind: status === "verified" ? "verification_approved" : "verification_rejected",
+        title:
+          status === "verified"
+            ? `${rec.company} is now a Verified Employer`
+            : `Employer verification needs attention`,
+        body:
+          status === "verified"
+            ? `Your company verification for ${rec.company} was approved. A Verified Employer badge now appears on your job postings.`
+            : `Your verification request for ${rec.company} could not be approved.${reason ? " Reason: " + reason : ""}`,
+        link: "#company",
+        meta: { status, company: rec.company },
+      });
+    }
+    res.json({ ok: true, status, verifiedAt: status === "verified" ? now : null });
+  });
+
+  app.get("/api/admin/job-reports", auth, can("moderation"), readLimit, (req, res) => {
+    const status = String(req.query.status || "open");
+    const where = ["1=1"];
+    const args = [];
+    if (["open", "dismissed", "actioned"].includes(status)) {
+      where.push("jr.status=?");
+      args.push(status);
+    }
+    const items = all(
+      `SELECT jr.id, jr.job_id, jr.reporter_uid, jr.reason, jr.details, jr.status,
+              jr.resolution_action, jr.resolution_note, jr.resolved_by, jr.resolved_at, jr.created,
+              j.title AS jobTitle, j.company AS jobCompany, j.location AS jobLocation,
+              j.active AS jobActive, j.owner AS jobOwner,
+              u.email AS reporterEmail, u.name AS reporterName,
+              ou.email AS ownerEmail, coalesce(ou.suspended,0) AS ownerSuspended,
+              (SELECT count(*) FROM job_reports x WHERE x.job_id=jr.job_id AND x.status='open') AS openCount
+       FROM job_reports jr
+       JOIN jobs j ON j.id=jr.job_id
+       LEFT JOIN users u ON u.id=jr.reporter_uid
+       LEFT JOIN users ou ON ou.id=j.owner
+       WHERE ${where.join(" AND ")}
+       ORDER BY CASE WHEN jr.status='open' THEN 0 ELSE 1 END, jr.created DESC
+       LIMIT 100`,
+      ...args,
+    );
+    const counts = {
+      open: safeCount(db, "SELECT count(*) n FROM job_reports WHERE status='open'"),
+      actioned: safeCount(db, "SELECT count(*) n FROM job_reports WHERE status='actioned'"),
+      dismissed: safeCount(db, "SELECT count(*) n FROM job_reports WHERE status='dismissed'"),
+    };
+    res.json({ items, counts });
+  });
+
+  app.post("/api/admin/job-reports/:id/resolve", auth, can("moderation"), writeLimit, (req, res) => {
+    const id = Number(req.params.id);
+    check(Number.isSafeInteger(id), "Invalid report ID.");
+    const report = one(
+      `SELECT jr.*, j.title AS jobTitle, j.company AS jobCompany, j.owner AS jobOwner
+       FROM job_reports jr JOIN jobs j ON j.id=jr.job_id WHERE jr.id=?`,
+      id,
+    );
+    check(report, "Job report not found.", 404);
+    const action = String(req.body?.action || "").trim();
+    check(
+      ["dismiss", "close_job", "delete_job", "suspend_owner"].includes(action),
+      "Choose dismiss, close_job, delete_job, or suspend_owner.",
+    );
+    const note = optText(req.body?.note, 300);
+    const now = Date.now();
+    const actor = String(req.user.email || "");
+
+    if (action === "suspend_owner") {
+      check(
+        roleOf(req.user) === "owner",
+        "Only a platform owner can suspend an account from a job report.",
+        403,
+      );
+      check(report.jobOwner, "This imported job has no local owner account to suspend.");
+      check(report.jobOwner !== req.user.id, "You cannot suspend your own account.");
+      const ownerUser = one("SELECT id, email, suspended FROM users WHERE id=?", report.jobOwner);
+      check(ownerUser, "Job owner account not found.", 404);
+      mayChange(req, { ...ownerUser, suspended: 0 });
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        run("UPDATE jobs SET active=0 WHERE id=?", report.job_id);
+        run(
+          "UPDATE users SET suspended=1, suspended_reason=?, suspended_at=? WHERE id=?",
+          note || `Suspended following job abuse report on "${report.jobTitle}"`,
+          now,
+          report.jobOwner,
+        );
+        run("DELETE FROM sessions WHERE uid=?", report.jobOwner);
+        run(
+          `UPDATE job_reports
+           SET status='actioned', resolution_action='suspend_owner', resolution_note=?, resolved_by=?, resolved_at=?
+           WHERE job_id=? AND status='open'`,
+          note || "Closed job and suspended employer account",
+          actor,
+          now,
+          report.job_id,
+        );
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+      audit(
+        req,
+        "job_report.suspend_owner",
+        "job_report",
+        id,
+        `Closed job #${report.job_id} "${report.jobTitle}" and suspended owner ${ownerUser.email}`,
+        { jobId: report.job_id, ownerId: report.jobOwner, note },
+      );
+      return res.json({ ok: true, status: "actioned", action });
+    }
+
+    if (action === "delete_job") {
+      run("DELETE FROM jobs WHERE id=?", report.job_id);
+      audit(
+        req,
+        "job_report.delete_job",
+        "job_report",
+        id,
+        `Deleted reported job #${report.job_id} "${report.jobTitle}" (${report.jobCompany})`,
+        { jobId: report.job_id, reason: report.reason, note },
+      );
+      return res.json({ ok: true, status: "actioned", action, deletedJob: true });
+    }
+
+    if (action === "close_job") {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        run("UPDATE jobs SET active=0 WHERE id=?", report.job_id);
+        run(
+          `UPDATE job_reports
+           SET status='actioned', resolution_action='close_job', resolution_note=?, resolved_by=?, resolved_at=?
+           WHERE job_id=? AND status='open'`,
+          note || "Job closed by moderation",
+          actor,
+          now,
+          report.job_id,
+        );
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+      if (report.jobOwner) {
+        notifyUser(db, {
+          uid: report.jobOwner,
+          kind: "job_moderated",
+          title: `Job posting closed by moderation: ${report.jobTitle}`,
+          body:
+            note ||
+            `Your job posting "${report.jobTitle}" was closed following a moderation review.`,
+          link: "#company?tab=jobs",
+          meta: { jobId: report.job_id },
+        });
+      }
+      audit(
+        req,
+        "job_report.close_job",
+        "job_report",
+        id,
+        `Closed reported job #${report.job_id} "${report.jobTitle}" (${report.jobCompany})`,
+        { jobId: report.job_id, note },
+      );
+      return res.json({ ok: true, status: "actioned", action });
+    }
+
+    run(
+      `UPDATE job_reports
+       SET status='dismissed', resolution_action='dismiss', resolution_note=?, resolved_by=?, resolved_at=?
+       WHERE id=?`,
+      note || "No policy violation found",
+      actor,
+      now,
+      id,
+    );
+    audit(
+      req,
+      "job_report.dismiss",
+      "job_report",
+      id,
+      `Dismissed abuse report #${id} on job #${report.job_id} "${report.jobTitle}"`,
+      { jobId: report.job_id, note },
+    );
+    res.json({ ok: true, status: "dismissed", action });
+  });
+
+  // =========================================================================
+  // 5C. DUAL-PLATFORM SUBSCRIPTION PLANS MANAGEMENT
+  // =========================================================================
+  app.get("/api/admin/plans", auth, can("owner"), readLimit, (req, res) => {
+    const live = getPlatformSettings(db, env);
+    res.json({
+      recruiterPlans: live.plans,
+      seekerPlans: live.seekerPlans,
+      freeTrialDays: live.free_trial_days,
+      effectiveTrialDays: live.effectiveTrialDays,
+      pdfPriceUSD: live.pdfPriceUSD,
+      resumeFreeOverride: live.resumeFreeOverride,
+      paymentProvider: demo
+        ? "demo"
+        : onepay?.configured
+          ? "onepay"
+          : stripe
+            ? "stripe"
+            : null,
+      paymentCurrency: onepay?.configured ? onepay.config.currency : "USD",
+      paymentRateLKR:
+        onepay?.configured && onepay.config.currency === "LKR"
+          ? onepay.config.lkrRate
+          : null,
+    });
+  });
+
+  app.put("/api/admin/plans", auth, can("owner"), requireFresh, writeLimit, (req, res) => {
+    const b = req.body || {};
+    const changed = {};
+    const now = Date.now();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (Object.hasOwn(b, "recruiterPlans")) {
+        const val = plansSetting(b.recruiterPlans);
+        run(
+          "INSERT OR REPLACE INTO platform_settings(key, value, updated, updated_by) VALUES('recruiter_plans',?,?,?)",
+          val,
+          now,
+          String(req.user.email || ""),
+        );
+        changed.recruiter_plans = true;
+      }
+      if (Object.hasOwn(b, "seekerPlans")) {
+        const val = seekerPlansSetting(b.seekerPlans);
+        run(
+          "INSERT OR REPLACE INTO platform_settings(key, value, updated, updated_by) VALUES('seeker_plans',?,?,?)",
+          val,
+          now,
+          String(req.user.email || ""),
+        );
+        changed.seeker_plans = true;
+      }
+      if (Object.hasOwn(b, "freeTrialDays")) {
+        const val = SETTING_VALIDATORS.free_trial_days(b.freeTrialDays);
+        check(val !== null, "Trial duration must be inherit, 0, 7, or 14 days.");
+        run(
+          "INSERT OR REPLACE INTO platform_settings(key, value, updated, updated_by) VALUES('free_trial_days',?,?,?)",
+          val,
+          now,
+          String(req.user.email || ""),
+        );
+        changed.free_trial_days = val;
+      }
+      check(Object.keys(changed).length > 0, "Provide recruiterPlans, seekerPlans, or freeTrialDays.");
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+    const updated = getPlatformSettings(db, env);
+    audit(
+      req,
+      "plans.update",
+      "platform",
+      "plans",
+      `Updated subscription plans (${Object.keys(changed).join(", ")})`,
+      {
+        recruiterPlans: updated.plans,
+        seekerPlans: updated.seekerPlans.map((p) => ({
+          id: p.id,
+          priceUSD: p.priceUSD,
+          active: p.active,
+          freeOverride: p.freeOverride,
+        })),
+        effectiveTrialDays: updated.effectiveTrialDays,
+      },
+    );
+    res.json({
+      ok: true,
+      recruiterPlans: updated.plans,
+      seekerPlans: updated.seekerPlans,
+      freeTrialDays: updated.free_trial_days,
+      effectiveTrialDays: updated.effectiveTrialDays,
+      pdfPriceUSD: updated.pdfPriceUSD,
+      resumeFreeOverride: updated.resumeFreeOverride,
+    });
   });
 
   app.post("/api/admin/reviews/:id/dismiss-flags", auth, can("moderation"), writeLimit, (req, res) => {

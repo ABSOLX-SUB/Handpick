@@ -18,6 +18,7 @@ import {
 } from "../talent.js";
 import { EmailCandidate, QuickEmail } from "./outreach.jsx";
 import { candidates } from "../company-sample.js";
+import { STAGE_META, StatusPill } from "./pipeline-controls.jsx";
 
 export const defaults = (j) => ({
   minYears: j?.minYears ?? "",
@@ -227,6 +228,7 @@ export function TalentBrowser({
         ? String(posted.find((j) => j.active)?.id || posted[0]?.id || "")
         : ""),
   );
+  const [stageFilter, setStageFilter] = useState("all");
   const job = posted.find((j) => j.id === Number(jobId));
   const [results, show] = useState(null),
     [busy, wait] = useState(false),
@@ -262,7 +264,11 @@ export function TalentBrowser({
   const pool = saved
     ? shortlist
     : applied
-      ? applicants.filter((p) => !job || p.job === job.id)
+      ? applicants.filter(
+          (p) =>
+            (!job || p.job === job.id) &&
+            (stageFilter === "all" || (p.status || "applied") === stageFilter),
+        )
       : people;
   const ranked = results?.requirements?.length > 0;
   const rows = ranked
@@ -313,6 +319,24 @@ export function TalentBrowser({
               <option key={j.id} value={j.id}>
                 {j.title}
                 {j.active ? "" : " (closed)"}
+              </option>
+            ))}
+          </select>
+        )}
+        {applied && (
+          <select
+            name="stage"
+            aria-label="Filter by stage"
+            value={stageFilter}
+            onChange={(e) => {
+              setStageFilter(e.target.value);
+              move(0);
+            }}
+          >
+            <option value="all">All stages</option>
+            {Object.entries(STAGE_META).map(([key, meta]) => (
+              <option key={key} value={key}>
+                {meta.label}
               </option>
             ))}
           </select>
@@ -470,10 +494,20 @@ export function TalentBrowser({
                   !results.prefs.radius &&
                   " · " + (p.km === 0 ? "Same city" : "~" + p.km + " km away")}
               </div>
-              {applied && !ranked && (
-                <small>
-                  Applied for {posted.find((j) => j.id === p.job)?.title}
-                </small>
+              {applied && (
+                <div className="hp-card-stage-row">
+                  <StatusPill status={p.status || "applied"} />
+                  {!ranked && (
+                    <small>
+                      {posted.find((j) => j.id === p.job)?.title}
+                    </small>
+                  )}
+                  {!!p.feedbackRating && (
+                    <small className="hp-rating-chip">
+                      {p.feedbackRating}/5{p.feedbackShared ? " · Shared" : ""}
+                    </small>
+                  )}
+                </div>
               )}
               {ranked && (
                 <b className="why">

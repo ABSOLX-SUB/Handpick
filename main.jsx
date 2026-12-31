@@ -10,6 +10,12 @@ import { Policy } from "./privacy.jsx";
 import { Terms } from "./terms.jsx";
 import { OfferChoice, OfferPanel } from "./job-offers.jsx";
 import { JobLink, SharedOpening } from "./job-links.jsx";
+import {
+  ApplicationsTracker,
+  NotificationsPanel,
+  ReportJobControl,
+  VerifiedBadge,
+} from "./candidate-pipeline.jsx";
 import React, {
   useState as state,
   useEffect as effect,
@@ -17,6 +23,7 @@ import React, {
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Bell,
   Globe2,
   Search,
   MapPin,
@@ -120,6 +127,13 @@ function App() {
   const { info, notice, say, busy, version, refresh, run } = useAccount();
   const [page, query] = route.split("?"),
     u = info.user;
+  const prevPage = ref(page);
+  effect(() => {
+    if (prevPage.current !== page) {
+      prevPage.current = page;
+      if (page === "account" && u) refresh(500).catch(() => {});
+    }
+  }, [page, u?.id]);
   const companyPage =
     page === "talent" ||
     page === "post" ||
@@ -222,6 +236,12 @@ function App() {
           plan: modal.plan,
           tier: modal.tier?.id,
           monthlyUSD: modal.tier?.monthlyUSD,
+          priceUSD:
+            modal.plan === "pdf"
+              ? info.pdfPriceUSD
+              : modal.plan === "seeker_pro"
+                ? modal.tier?.priceUSD
+                : undefined,
           draft: modal.draft ? resumeSnapshot(modal.draft) : undefined,
           free: modal.plan === "pdf" && info.freeResumes,
         }),
@@ -241,6 +261,10 @@ function App() {
       sessionStorage.removeItem("resumeFormat");
       say("Your clean PDF and Word files are ready in your account.");
       location.assign("/api/download/" + result.download + "?format=" + format);
+    } else if (result.seekerPro) {
+      await refresh();
+      go("account");
+      say("Job Seeker Pro is now active on your account.");
     } else {
       location.replace(
         stored("afterPay") === "post"
@@ -480,6 +504,17 @@ function App() {
               {!u && (
                 <button className="log" onClick={() => login()}>
                   Log in
+                </button>
+              )}
+              {u && info.unreadNotifications > 0 && (
+                <button
+                  type="button"
+                  className="hp-bell-btn"
+                  aria-label={`${info.unreadNotifications} unread notifications`}
+                  onClick={() => go("account")}
+                >
+                  <Bell size={18} />
+                  <span>{info.unreadNotifications}</span>
                 </button>
               )}
               <button
@@ -1463,6 +1498,7 @@ function Job({ c, j, compact = false }) {
           ) : (
             j.company
           )}
+          {j.employerVerified && <VerifiedBadge compact />}
           {j.sourceKey || j.shareKey ? (
             <small>
               {new Date(j.created).toLocaleDateString("en-GB", {
@@ -1571,6 +1607,7 @@ function ListingDetail({ c, j }) {
           <JobBadge job={j} />
           <div>
             <strong>{j.company}</strong>{" "}
+            {j.employerVerified && <VerifiedBadge compact />}{" "}
             <a
               className="review-link"
               href={companyLink(j.company)}
@@ -1653,6 +1690,7 @@ function ListingDetail({ c, j }) {
           ))}
         </JobDescription>
         {!needsProfile && !closed && <OfferChoice external c={c} api={api} />}
+        <ReportJobControl c={c} j={j} api={api} />
       </div>
       {!needsProfile && (
         <div className="detailbar">
@@ -1693,6 +1731,7 @@ function JobApplication({ c, j }) {
       <div className="row companyline">
         <JobBadge job={j} />
         <strong>{j.company}</strong>
+        {j.employerVerified && <VerifiedBadge compact />}
         {published && (
           <a
             className="review-link"
@@ -1796,6 +1835,7 @@ function JobApplication({ c, j }) {
             </button>
             {!!j.active && <Save c={c} j={j} />}
           </div>
+          <ReportJobControl c={c} j={j} api={api} />
         </>
       )}
     </>
@@ -2182,10 +2222,58 @@ function Account({ c, instant }) {
             </Modal>
           )}
           {instant && <ProfileJobs c={c} api={api} Job={Job} />}
+          <NotificationsPanel c={c} api={api} />
           <EmailSettings c={c} api={api} />
           <OfferPanel c={c} api={api} Job={Job} settingsOnly={instant} />
         </>
       )}
+      {!u.role && <NotificationsPanel c={c} api={api} />}
+      {(() => {
+        const careerPlus = info.seekerPlans?.find(
+          (p) => p.id === "career_plus" && p.active,
+        );
+        if (!u.role || (!careerPlus && !u.seekerPro)) return null;
+        return (
+          <section className="hp-seeker-plan-banner" aria-label="Job Seeker plan">
+            <div>
+              <h3>
+                {careerPlus?.name || "Job Seeker Pro"}{" "}
+                {u.seekerPro && (
+                  <span className="hp-status-pill tone-ok">
+                    Active until {shortDate(u.seekerProUntil)}
+                  </span>
+                )}
+              </h3>
+              <p>
+                {careerPlus?.description ||
+                  "Unlimited watermark-free resume exports and priority matching."}
+              </p>
+            </div>
+            {!u.seekerPro && careerPlus && (
+              <button
+                type="button"
+                className="btn primary"
+                disabled={c.busy}
+                onClick={() =>
+                  c.run(async () => {
+                    const res = await api("checkout", {
+                      plan: "seeker_pro",
+                      priceUSD: careerPlus.priceUSD,
+                    });
+                    if (res.url) location.assign(res.url);
+                    else {
+                      await c.refresh();
+                      c.say(`${careerPlus.name} is now active.`);
+                    }
+                  })
+                }
+              >
+                Upgrade · ${careerPlus.priceUSD}/mo
+              </button>
+            )}
+          </section>
+        );
+      })()}
       {info.downloads.length > 0 && (
         <>
           <h3>Your resumes</h3>
@@ -2266,26 +2354,29 @@ function Account({ c, instant }) {
           )}
         </>
       )}
-      {["apply", "save"].map((k, i) => {
-        const a = info.activity.filter((x) => x.kind === k);
+      <ApplicationsTracker c={c} api={api} />
+      {(() => {
+        const savedJobs = info.activity.filter((x) => x.kind === "save");
         return (
-          <div key={k}>
-            <h3>{i ? "Saved jobs" : "Applications"}</h3>
-            {a.length ? (
+          <section className="hp-account-section" aria-label="Saved jobs">
+            <div className="hp-section-head">
+              <h3>Saved jobs{savedJobs.length ? ` (${savedJobs.length})` : ""}</h3>
+              <a href="#jobs">Browse jobs</a>
+            </div>
+            {savedJobs.length ? (
               <div className="jobgrid">
-                {a.map((j) => (
+                {savedJobs.map((j) => (
                   <Job j={j} key={j.id} c={c} />
                 ))}
               </div>
             ) : (
               <p>
-                No {i ? "saved jobs" : "applications"} yet.{" "}
-                <a href="#jobs">Browse jobs</a>
+                No saved jobs yet. Bookmark openings while browsing to compare and apply later.
               </p>
             )}
-          </div>
+          </section>
         );
-      })}
+      })()}
       <hr />
       <button
         className="delete"

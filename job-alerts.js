@@ -17,15 +17,44 @@ export function setupAlerts(db) {
       PRIMARY KEY(uid, job));
     CREATE INDEX IF NOT EXISTS alert_job_removal ON alert_jobs(job);
   `);
+  const cols = db.prepare("PRAGMA table_info(job_alerts)").all();
+  for (const [col, def] of Object.entries({
+    frequency: "TEXT NOT NULL DEFAULT 'daily'",
+    keywords: "TEXT NOT NULL DEFAULT ''",
+    locations: "TEXT NOT NULL DEFAULT ''",
+    modes: "TEXT NOT NULL DEFAULT ''",
+  })) {
+    if (!cols.some((c) => c.name === col)) {
+      db.exec(`ALTER TABLE job_alerts ADD COLUMN ${col} ${def}`);
+    }
+  }
 }
 export function alertPreference(db, uid) {
   return !!db.prepare("SELECT enabled FROM job_alerts WHERE uid=?").get(uid)
     ?.enabled;
 }
+export function alertSettings(db, uid) {
+  const row = db
+    .prepare(
+      "SELECT enabled, frequency, keywords, locations, modes, changed FROM job_alerts WHERE uid=?",
+    )
+    .get(uid);
+  return {
+    enabled: !!row?.enabled,
+    frequency: row?.frequency === "weekly" ? "weekly" : "daily",
+    keywords: String(row?.keywords || ""),
+    locations: String(row?.locations || ""),
+    modes: String(row?.modes || "")
+      .split(",")
+      .map((m) => m.trim())
+      .filter((m) => ["Remote", "Hybrid", "On-site"].includes(m)),
+    changed: row?.changed || null,
+  };
+}
 export function setAlert(db, uid, enabled) {
   if (alertPreference(db, uid) === enabled) return;
   db.prepare(
-    `INSERT INTO job_alerts VALUES(?,?,?,?,?)
+    `INSERT INTO job_alerts(uid, enabled, token, changed, notice) VALUES(?,?,?,?,?)
     ON CONFLICT(uid) DO UPDATE SET enabled=excluded.enabled,token=excluded.token,changed=excluded.changed,notice=excluded.notice`,
   ).run(
     uid,
@@ -34,6 +63,68 @@ export function setAlert(db, uid, enabled) {
     Date.now(),
     noticeVersion,
   );
+}
+export function updateAlertPreferences(db, uid, prefs = {}) {
+  const current = alertSettings(db, uid);
+  const enabled =
+    typeof prefs.enabled === "boolean" ? prefs.enabled : current.enabled;
+  const frequency =
+    prefs.frequency === "weekly"
+      ? "weekly"
+      : prefs.frequency === "daily"
+        ? "daily"
+        : current.frequency;
+  const keywords =
+    typeof prefs.keywords === "string"
+      ? prefs.keywords.trim().slice(0, 200)
+      : current.keywords;
+  const locations =
+    typeof prefs.locations === "string"
+      ? prefs.locations.trim().slice(0, 200)
+      : current.locations;
+  const allowedModes = ["Remote", "Hybrid", "On-site"];
+  const modesList = Array.isArray(prefs.modes)
+    ? [
+        ...new Set(
+          prefs.modes
+            .map((m) => String(m || "").trim())
+            .filter((m) => allowedModes.includes(m)),
+        ),
+      ]
+    : current.modes;
+  const modes = modesList.join(",");
+  const existing = db
+    .prepare("SELECT token, enabled FROM job_alerts WHERE uid=?")
+    .get(uid);
+  const token = enabled
+    ? existing?.enabled && existing?.token
+      ? existing.token
+      : randomBytes(32).toString("hex")
+    : null;
+  db.prepare(
+    `INSERT INTO job_alerts(uid, enabled, token, changed, notice, frequency, keywords, locations, modes)
+     VALUES(?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(uid) DO UPDATE SET
+       enabled=excluded.enabled,
+       token=excluded.token,
+       changed=excluded.changed,
+       notice=excluded.notice,
+       frequency=excluded.frequency,
+       keywords=excluded.keywords,
+       locations=excluded.locations,
+       modes=excluded.modes`,
+  ).run(
+    uid,
+    Number(enabled),
+    token,
+    Date.now(),
+    noticeVersion,
+    frequency,
+    keywords,
+    locations,
+    modes,
+  );
+  return alertSettings(db, uid);
 }
 export function unsubscribe(db, token) {
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return false;
@@ -92,11 +183,43 @@ const roleWords = (s, includeTitles = false) =>
 // Suppress matches based solely on common titles, e.g. a sales manager for a product manager.
 export function digestJobs(db, user, now = Date.now()) {
   if (!user.role || !alertPreference(db, user.id)) return [];
+  const prefs = alertSettings(db, user.id);
+  const customKeywords = prefs.keywords
+    .split(/[,;]+/)
+    .map((k) => k.trim().toLowerCase())
+    .filter(Boolean);
+  const customLocations = prefs.locations
+    .split(/[,;]+/)
+    .map((l) => l.trim().toLowerCase())
+    .filter(Boolean);
+  const queryUser = {
+    ...user,
+    skills: [user.skills, prefs.keywords].filter(Boolean).join(", "),
+    location: prefs.locations || user.location,
+  };
   const role = roleWords(user.role, true),
-    skills = roleWords(user.skills);
-  const jobs = matchingJobs(db, user, now - week);
+    skills = roleWords(queryUser.skills);
+  const jobs = matchingJobs(db, queryUser, now - week);
   return jobs
     .filter((j) => {
+      if (prefs.modes.length && !prefs.modes.includes(j.mode)) return false;
+      if (customLocations.length) {
+        const loc = String(j.location || "").toLowerCase();
+        const isRemoteOk =
+          prefs.modes.includes("Remote") && j.mode === "Remote";
+        if (
+          !isRemoteOk &&
+          !customLocations.some((needle) => loc.includes(needle))
+        )
+          return false;
+      }
+      const haystack = (j.title + " " + (j.skills || "")).toLowerCase();
+      if (
+        customKeywords.length &&
+        customKeywords.some((kw) => haystack.includes(kw))
+      ) {
+        return true;
+      }
       const title = roleWords(j.title, true);
       const terms = roleWords(j.title + " " + j.skills);
       return (
@@ -202,7 +325,10 @@ export async function sendDailyAlerts(
     )
     .all(day);
   const details = db.prepare(
-    `SELECT id,email,role,skills,location,token FROM users u JOIN job_alerts a ON u.id=a.uid WHERE u.id=? AND a.enabled=1`,
+    `SELECT id,email,role,skills,location,token,coalesce(frequency,'daily') frequency FROM users u JOIN job_alerts a ON u.id=a.uid WHERE u.id=? AND a.enabled=1`,
+  );
+  const recentWeekly = db.prepare(
+    "SELECT 1 FROM alert_days WHERE uid=? AND status='sent' AND day>date(?, '-7 days') LIMIT 1",
   );
   const claim = db.prepare(
     "INSERT OR IGNORE INTO alert_days VALUES(?,?,'pending')",
@@ -215,7 +341,9 @@ export async function sendDailyAlerts(
   );
   for (const { uid } of users) {
     const user = details.get(uid);
-    if (!user || !claim.run(uid, day).changes) continue;
+    if (!user) continue;
+    if (user.frequency === "weekly" && recentWeekly.get(uid, day)) continue;
+    if (!claim.run(uid, day).changes) continue;
     const jobs = digestJobs(db, user, now);
     if (!jobs.length) {
       done.run("empty", uid, day);

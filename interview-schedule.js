@@ -55,6 +55,8 @@ export function installSchedule(options) {
     rateLimit,
     demo,
     studioAccess,
+    onBooked,
+    onCanceled,
   } = options;
   const accounts = installCalendarAccounts(options);
   const limit = rateLimit({ windowMs: 60000, limit: 12 });
@@ -68,12 +70,19 @@ export function installSchedule(options) {
     CHECK((owner IS NULL)!=(preview IS NULL))
   );
   CREATE INDEX IF NOT EXISTS booking_time ON interview_bookings(owner,preview,starts,ends);`);
-  if (
-    !one(
-      "SELECT name FROM pragma_table_info('interview_bookings') WHERE name='teams_event'",
+  for (const [col, def] of Object.entries({
+    teams_event: "TEXT",
+    job_id: "INTEGER",
+    candidate_uid: "TEXT",
+  })) {
+    if (
+      !one(
+        "SELECT name FROM pragma_table_info('interview_bookings') WHERE name=?",
+        col,
+      )
     )
-  )
-    db.exec("ALTER TABLE interview_bookings ADD COLUMN teams_event TEXT");
+      db.exec(`ALTER TABLE interview_bookings ADD COLUMN ${col} ${def}`);
+  }
   const purge = () =>
     run(
       "DELETE FROM interview_bookings WHERE ends<=? OR (?=1 AND created<=?)",
@@ -85,7 +94,7 @@ export function installSchedule(options) {
   setInterval(purge, 3600000).unref();
   const scope = "owner IS ? AND preview IS ?";
   const view =
-    "id,company,role,name,email,provider,starts,ends,zone,note,link,state,organizer";
+    "id,company,role,name,email,provider,starts,ends,zone,note,link,state,organizer,job_id AS jobId,candidate_uid AS candidateUid";
   const row = (id) =>
     one("SELECT " + view + " FROM interview_bookings WHERE id=?", id);
   app.get(path + "agenda", ...studioAccess, (req, res) => {
@@ -222,7 +231,23 @@ export function installSchedule(options) {
       "You already have an interview at this time. Choose another slot.",
       409,
     );
-    if (demo) return res.status(201).json(row(id));
+    const finalize = (bookingId) => {
+      const saved = row(bookingId);
+      if (onBooked && uid) {
+        try {
+          onBooked({
+            booking: saved,
+            recruiterId: uid,
+            jobId: b.jobId ?? null,
+            candidateUid: b.candidateUid ?? null,
+          });
+        } catch (err) {
+          console.error("Post-booking pipeline sync failed", err.message);
+        }
+      }
+      return row(bookingId);
+    };
+    if (demo) return res.status(201).json(finalize(id));
     let google,
       teams,
       teamsId,
@@ -424,7 +449,7 @@ export function installSchedule(options) {
         );
       }
       update(id, "scheduled");
-      res.status(201).json(row(id));
+      res.status(201).json(finalize(id));
     } catch (e) {
       // A lost response may follow a successful email. Never resend blindly.
       if (sending && !(e.providerStatus >= 400 && e.providerStatus < 500)) {
@@ -440,7 +465,7 @@ export function installSchedule(options) {
           );
         } catch {}
         update(id, confirmed ? "scheduled" : "check");
-        if (confirmed) return res.status(201).json(row(id));
+        if (confirmed) return res.status(201).json(finalize(id));
         return res.status(502).json({
           error:
             "Invitation status is uncertain. Check " +
@@ -520,6 +545,13 @@ export function installSchedule(options) {
       }
     }
     release(id);
+    if (onCanceled && item.owner) {
+      try {
+        onCanceled({ booking: item });
+      } catch (err) {
+        console.error("Post-cancel pipeline sync failed", err.message);
+      }
+    }
     res.json({ ok: true });
   });
 }

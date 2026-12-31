@@ -372,7 +372,9 @@ export default function Scheduler({
     [name, setName] = useState(""),
     [email, setEmail] = useState(""),
     [role, setRole] = useState(""),
-    [note, setNote] = useState("");
+    [note, setNote] = useState(""),
+    [jobId, setJobId] = useState(null),
+    [candidateUid, setCandidateUid] = useState(null);
   const [demoAccounts, setDemoAccounts] = useState(() => {
     try {
       return {
@@ -395,6 +397,8 @@ export default function Scheduler({
     setName(p.name);
     setEmail(p.email || (c.info.demo && p.id ? p.id + "@example.com" : ""));
     setRole(roles.find((j) => j.id === p.job)?.title || p.role || "");
+    setJobId(p.jobId ?? p.job ?? null);
+    setCandidateUid(p.candidateUid ?? p.id ?? null);
   }
   async function load(initial = false) {
     const result = await api(
@@ -464,6 +468,8 @@ export default function Scheduler({
     demo,
     organizer: accounts[service].email,
     zoomHost: accounts.zoom.email,
+    ...(jobId ? { jobId } : {}),
+    ...(candidateUid ? { candidateUid } : {}),
   };
   function openSettings() {
     fail("");
@@ -506,7 +512,10 @@ export default function Scheduler({
       setName("");
       setEmail("");
       setNote("");
+      setJobId(null);
+      setCandidateUid(null);
       pick("");
+      await c.refresh?.().catch(() => {});
       setTime(wallTime(ends, zone).slice(11));
       setDate(dateOnly(ends, zone));
       requestAnimationFrame(() =>
@@ -629,6 +638,8 @@ export default function Scheduler({
                     else {
                       setName("");
                       setEmail("");
+                      setJobId(null);
+                      setCandidateUid(null);
                     }
                   }}
                 >

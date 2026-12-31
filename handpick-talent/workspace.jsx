@@ -176,7 +176,14 @@ export default function Workspace({
           <div className="work-company">
             <span aria-hidden="true">{name.charAt(0)}</span>
             <div>
-              <b>{name}</b>
+              <b>
+                {name}
+                {live && profile?.verification_status === "verified" && (
+                  <span className="hp-verified-chip" title="Verified Employer">
+                    <ShieldCheck size={14} /> <span>Verified</span>
+                  </span>
+                )}
+              </b>
               <small>{profile.location}</small>
             </div>
             {!live && <span className="demo-tag">Sample data</span>}
