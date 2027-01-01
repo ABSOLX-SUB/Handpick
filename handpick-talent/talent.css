@@ -259,8 +259,8 @@ body {
 .work-stats,
 .work-lower {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
   margin-bottom: 20px;
 }
 .work-stats button,
@@ -498,14 +498,18 @@ body {
 }
 .hiring-table th:first-child,
 .hiring-table td:first-child {
-  width: 36%;
+  width: 34%;
   padding-left: 21px;
 }
 .hiring-table th:nth-child(2) {
-  width: 14%;
+  width: 12%;
 }
 .hiring-table th:nth-child(3) {
-  width: 19%;
+  width: 18%;
+}
+.hiring-table th:nth-child(4),
+.hiring-table th:nth-child(5) {
+  width: 10%;
 }
 .hiring-table th:last-child,
 .hiring-table td:last-child {
@@ -624,8 +628,85 @@ body {
   border-radius: 8px;
   min-height: 34px;
 }
+.report-reset {
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--accent);
+}
+.report-reset:hover {
+  background: #fff3f3;
+}
+.job-offer-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: inherit;
+  min-height: 34px;
+}
+.job-offer-count:hover {
+  color: var(--accent);
+}
+.report-pager-bar {
+  margin-top: 0;
+  padding: 12px 20px;
+}
+.hp-candidates-table {
+  overflow: hidden;
+}
+.hp-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+.hp-candidates-table table {
+  table-layout: auto;
+  min-width: 720px;
+}
+.hp-candidates-table th:first-child,
+.hp-candidates-table td:first-child,
+.hp-candidates-table th:nth-child(2),
+.hp-candidates-table th:nth-child(3),
+.hp-candidates-table th:nth-child(4),
+.hp-candidates-table th:nth-child(5),
+.hp-candidates-table th:last-child,
+.hp-candidates-table td:last-child {
+  width: auto;
+}
+.hp-candidates-table th:first-child,
+.hp-candidates-table td:first-child {
+  padding-left: 20px;
+}
+.hp-candidates-table th:last-child,
+.hp-candidates-table td:last-child {
+  padding-right: 20px;
+  text-align: right;
+}
+.hp-candidates-table .hp-cand-row:hover {
+  background: #fcfcfd;
+}
+.hp-table-offer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.hp-table-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.hp-table-actions .btn.sm {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+}
 @media (max-width: 1200px) {
   .work-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
   }
   .work-stats button {
@@ -764,11 +845,11 @@ body {
     width: 100%;
     min-width: 0;
   }
-  .hiring-table table,
-  .hiring-table tbody {
+  .hiring-table:not(.hp-candidates-table) table,
+  .hiring-table:not(.hp-candidates-table) tbody {
     display: block;
   }
-  .hiring-table thead {
+  .hiring-table:not(.hp-candidates-table) thead {
     display: none;
   }
   .report-controls .report-sort {
@@ -776,29 +857,36 @@ body {
     display: block;
     width: 100%;
   }
-  .hiring-table .jobline {
+  .hiring-table:not(.hp-candidates-table) .jobline {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: center;
-    gap: 8px;
+    gap: 10px 8px;
     border-top: 1px solid var(--line);
     padding: 13px;
   }
-  .hiring-table .jobline td,
-  .hiring-table .jobline td:first-child,
-  .hiring-table .jobline td:last-child {
+  .hiring-table:not(.hp-candidates-table) .jobline td,
+  .hiring-table:not(.hp-candidates-table) .jobline td:first-child,
+  .hiring-table:not(.hp-candidates-table) .jobline td:last-child {
     padding: 0;
     height: auto;
     width: auto;
     display: block;
     border: none;
   }
-  .hiring-table .jobline td:first-child {
+  .hiring-table:not(.hp-candidates-table) .jobline td:first-child {
     grid-column: 1/3;
   }
-  .hiring-table .jobline td:nth-child(2) {
+  .hiring-table:not(.hp-candidates-table) .jobline td:nth-child(2) {
     text-align: right;
     align-self: start;
+  }
+  .hiring-table:not(.hp-candidates-table) .jobline td:last-child {
+    grid-column: 1/-1;
+    text-align: left;
+  }
+  .hiring-table:not(.hp-candidates-table) .job-actions {
+    justify-content: flex-start;
   }
   .hiring-table .dashitem {
     gap: 9px;
@@ -866,11 +954,14 @@ body {
   .work-review .btn {
     margin: 0;
   }
-  .work-layout .mailbox-button {
+  .work-layout .mailbox-button,
+  .work-bar .btn.mailbox-button {
     gap: 0;
     font-size: 0;
     padding: 0;
     width: 38px;
+    min-width: 38px;
+    overflow: hidden;
   }
   .work-bar .mailbox-button svg:not(:first-child) {
     display: none;
@@ -915,4 +1006,27 @@ body {
   .job-actions .copy-job {
     width: 32px;
   }
+}
+
+.hiring-table.hp-candidates-table table {
+  table-layout: auto;
+  min-width: 760px;
+}
+.hiring-table.hp-candidates-table th,
+.hiring-table.hp-candidates-table td {
+  width: auto;
+  white-space: nowrap;
+  padding: 12px 14px;
+  height: auto;
+}
+.hiring-table.hp-candidates-table th:first-child,
+.hiring-table.hp-candidates-table td:first-child {
+  width: auto;
+  padding-left: 20px;
+}
+.hiring-table.hp-candidates-table th:last-child,
+.hiring-table.hp-candidates-table td:last-child {
+  width: auto;
+  padding-right: 20px;
+  text-align: right;
 }

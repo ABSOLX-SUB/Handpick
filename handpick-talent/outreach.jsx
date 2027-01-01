@@ -8,11 +8,13 @@ import React, {
 } from "react";
 import {
   Mail,
+  Search,
   Send,
   CheckCircle2,
   MessageCircleQuestion,
   Unplug,
 } from "lucide-react";
+import { DataPager } from "../pagination.jsx";
 const MailContext = createContext(null);
 const names = { gmail: "Gmail", outlook: "Outlook" };
 const empty = { account: null, providers: {}, history: [] };
@@ -491,12 +493,57 @@ export function QuickEmail({ person, job }) {
 }
 export function EmailHistory() {
   const { history } = useContext(MailContext);
+  const [search, setSearch] = useState("");
+  const [kind, setKind] = useState("all");
+  const [pageSize, setPageSize] = useState(10);
+  const [offset, setOffset] = useState(0);
+
   if (!history.length) return null;
+  const q = search.trim().toLowerCase();
+  const filtered = history.filter((m) => {
+    if (kind !== "all" && m.kind !== kind) return false;
+    if (!q) return true;
+    return [m.name, m.title, m.provider, m.status].some((v) =>
+      String(v || "").toLowerCase().includes(q),
+    );
+  });
+  const safeOffset = offset >= filtered.length ? 0 : offset;
+  const shown = filtered.slice(safeOffset, safeOffset + pageSize);
+
   return (
     <article className="dashpanel email-history">
-      <h3>Email activity</h3>
-      {history.map((m, i) => (
-        <div key={i} className="dashline">
+      <div className="panelhead hp-sent-head">
+        <h3>Email activity ({filtered.length})</h3>
+        <div className="hp-history-controls">
+          <label className="hp-inline-search">
+            <Search size={15} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search email activity"
+              placeholder="Search candidate or job…"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setOffset(0);
+              }}
+            />
+          </label>
+          <select
+            aria-label="Filter email type"
+            value={kind}
+            onChange={(e) => {
+              setKind(e.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="all">All types</option>
+            <option value="invite">Job interest</option>
+            <option value="question">Question</option>
+          </select>
+        </div>
+      </div>
+      {shown.map((m, i) => (
+        <div key={m.created + "-" + i} className="dashline">
           <ProviderIcon provider={m.provider} />
           <div>
             <b>{m.name}</b>
@@ -514,6 +561,19 @@ export function EmailHistory() {
           </span>
         </div>
       ))}
+      {!shown.length && <p>No email activity matches your filter.</p>}
+      <DataPager
+        total={filtered.length}
+        limit={pageSize}
+        offset={safeOffset}
+        onPageChange={setOffset}
+        onLimitChange={(next) => {
+          setPageSize(next);
+          setOffset(0);
+        }}
+        pageSizes={[10, 25, 50]}
+        itemLabel="emails"
+      />
     </article>
   );
 }

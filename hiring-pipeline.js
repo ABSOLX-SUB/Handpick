@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { currencies, money } from "./talent.js";
 
 export const APPLICATION_STATUSES = Object.freeze([
   "applied",
@@ -19,6 +20,73 @@ export const STATUS_LABELS = Object.freeze({
   hired: "Hired",
   rejected: "Not moving forward",
 });
+
+export const OFFER_STATUSES = Object.freeze([
+  "pending",
+  "accepted",
+  "declined",
+  "withdrawn",
+  "expired",
+]);
+
+export const OFFER_STATUS_LABELS = Object.freeze({
+  pending: "Offer pending",
+  accepted: "Offer accepted",
+  declined: "Offer declined",
+  withdrawn: "Offer withdrawn",
+  expired: "Offer expired",
+});
+
+export const PAY_PERIODS = Object.freeze({
+  monthly: "per month",
+  annual: "per year",
+  hourly: "per hour",
+});
+
+export const NOTIFICATION_CATEGORIES = Object.freeze({
+  status: ["application_status", "new_application"],
+  offers: [
+    "offer_extended",
+    "offer_withdrawn",
+    "offer_accepted",
+    "offer_declined",
+  ],
+  interviews: ["interview_scheduled", "interview_canceled"],
+  feedback: ["application_feedback"],
+});
+
+const KNOWN_NOTIFICATION_KINDS = Object.values(NOTIFICATION_CATEGORIES).flat();
+
+export function effectiveOfferStatus(status, expiresAt, now = Date.now()) {
+  if (!status) return null;
+  if (status === "pending" && expiresAt && Number(expiresAt) < now) {
+    return "expired";
+  }
+  return status;
+}
+
+export function normalizeOfferRow(row, now = Date.now()) {
+  if (!row) return null;
+  const expiresAt = row.expires_at != null ? Number(row.expires_at) : null;
+  const status = effectiveOfferStatus(row.status, expiresAt, now);
+  return {
+    id: Number(row.id),
+    jobId: Number(row.job),
+    status,
+    statusLabel: OFFER_STATUS_LABELS[status] || status,
+    salaryAmount: Number(row.salary_amount),
+    currency: row.currency,
+    payPeriod: row.pay_period,
+    startDate: row.start_date || "",
+    expiresAt,
+    terms: row.terms || "",
+    candidateNote: row.candidate_note || "",
+    respondedAt: row.responded_at != null ? Number(row.responded_at) : null,
+    created: Number(row.created),
+    updated: Number(row.updated),
+    expired: status === "expired",
+  };
+}
 
 export const JOB_REPORT_REASONS = Object.freeze({
   scam: "Suspected scam or fraud",
@@ -139,6 +207,28 @@ export function initHiringPipelineSchema(db) {
         UNIQUE(uid, job)
       );
       CREATE INDEX IF NOT EXISTS app_feedback_uid ON application_feedback(uid, shared);
+
+      CREATE TABLE IF NOT EXISTS application_offers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uid TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        job INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        recruiter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'pending'
+          CHECK(status IN ('pending','accepted','declined','withdrawn','expired')),
+        salary_amount INTEGER NOT NULL CHECK(salary_amount > 0),
+        currency TEXT NOT NULL DEFAULT 'USD',
+        pay_period TEXT NOT NULL DEFAULT 'monthly' CHECK(pay_period IN ('monthly','annual','hourly')),
+        start_date TEXT NOT NULL DEFAULT '',
+        expires_at INTEGER,
+        terms TEXT NOT NULL DEFAULT '',
+        candidate_note TEXT NOT NULL DEFAULT '',
+        responded_at INTEGER,
+        created INTEGER NOT NULL,
+        updated INTEGER NOT NULL,
+        UNIQUE(uid, job)
+      );
+      CREATE INDEX IF NOT EXISTS app_offers_job ON application_offers(job, status);
+      CREATE INDEX IF NOT EXISTS app_offers_uid ON application_offers(uid, status);
     `);
   }
 }
@@ -283,6 +373,433 @@ export function removeApplicationTracking(db, uid, jobId) {
     uid,
     jobId,
   );
+  if (hasTable(db, "application_offers")) {
+    db.prepare(
+      "DELETE FROM application_offers WHERE uid=? AND job=? AND status != 'accepted'",
+    ).run(uid, jobId);
+  }
+}
+
+function parseOfferExpiry(raw, now = Date.now()) {
+  if (raw === null || raw === undefined || raw === "") return null;
+  let ms = null;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    ms = Math.trunc(raw);
+  } else if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      ms = Date.parse(trimmed + "T23:59:59Z");
+    } else if (/^\d+$/.test(trimmed)) {
+      ms = Number(trimmed);
+    } else {
+      ms = Date.parse(trimmed);
+    }
+  }
+  if (!Number.isFinite(ms)) {
+    throw Object.assign(Error("Enter a valid offer expiration date."), {
+      http: 400,
+    });
+  }
+  if (ms <= now) {
+    throw Object.assign(Error("Offer expiration date must be in the future."), {
+      http: 400,
+    });
+  }
+  if (ms > now + 180 * 86400000) {
+    throw Object.assign(
+      Error("Offer expiration date must be within 180 days."),
+      { http: 400 },
+    );
+  }
+  return ms;
+}
+
+export function extendApplicationOffer(
+  db,
+  {
+    recruiterId,
+    jobId,
+    candidateUid,
+    salaryAmount,
+    currency = "USD",
+    payPeriod = "monthly",
+    startDate = "",
+    expiresAt = null,
+    terms = "",
+    sendEmail = null,
+    now = Date.now(),
+  },
+) {
+  const job = db
+    .prepare("SELECT id, owner, title, company FROM jobs WHERE id=?")
+    .get(jobId);
+  if (!job || job.owner !== recruiterId) {
+    throw Object.assign(Error("Job not found in your workspace."), {
+      http: 404,
+    });
+  }
+  const applied = db
+    .prepare("SELECT 1 FROM actions WHERE uid=? AND job=? AND kind='apply'")
+    .get(candidateUid, jobId);
+  if (!applied) {
+    throw Object.assign(Error("Application not found for this job."), {
+      http: 404,
+    });
+  }
+  const amount = Math.round(Number(salaryAmount));
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1_000_000_000) {
+    throw Object.assign(
+      Error("Enter a valid positive compensation amount."),
+      { http: 400 },
+    );
+  }
+  const curr = String(currency || "USD").trim().toUpperCase();
+  if (!currencies.includes(curr)) {
+    throw Object.assign(Error("Choose a supported offer currency."), {
+      http: 400,
+    });
+  }
+  const period = String(payPeriod || "monthly").trim().toLowerCase();
+  if (!Object.hasOwn(PAY_PERIODS, period)) {
+    throw Object.assign(Error("Choose monthly, annual, or hourly pay period."), {
+      http: 400,
+    });
+  }
+  const cleanStart = String(startDate || "").trim();
+  if (
+    cleanStart &&
+    (!/^\d{4}-\d{2}-\d{2}$/.test(cleanStart) ||
+      Number.isNaN(Date.parse(cleanStart + "T00:00:00Z")))
+  ) {
+    throw Object.assign(
+      Error("Enter a valid proposed start date (YYYY-MM-DD)."),
+      { http: 400 },
+    );
+  }
+  const expiresMs = parseOfferExpiry(expiresAt, now);
+  const cleanTerms = String(terms || "").trim().slice(0, 2000);
+
+  const existing = db
+    .prepare("SELECT * FROM application_offers WHERE uid=? AND job=?")
+    .get(candidateUid, jobId);
+  if (existing?.status === "accepted") {
+    throw Object.assign(
+      Error("This offer has already been accepted by the candidate."),
+      { http: 409 },
+    );
+  }
+
+  const currentTracking = db
+    .prepare("SELECT status FROM application_tracking WHERE uid=? AND job=?")
+    .get(candidateUid, jobId);
+  const previousStatus = currentTracking?.status || "applied";
+  const nextAppStatus = previousStatus === "hired" ? "hired" : "offer";
+  const eventSummary = `${existing ? "Offer revised" : "Offer extended"}: ${money(amount, curr)} ${PAY_PERIODS[period]}${cleanStart ? " · Start " + cleanStart : ""}`;
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      `INSERT INTO application_offers(
+         uid, job, recruiter_id, status, salary_amount, currency, pay_period,
+         start_date, expires_at, terms, candidate_note, responded_at, created, updated
+       ) VALUES(?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, '', NULL, ?, ?)
+       ON CONFLICT(uid, job) DO UPDATE SET
+         recruiter_id=excluded.recruiter_id,
+         status='pending',
+         salary_amount=excluded.salary_amount,
+         currency=excluded.currency,
+         pay_period=excluded.pay_period,
+         start_date=excluded.start_date,
+         expires_at=excluded.expires_at,
+         terms=excluded.terms,
+         candidate_note='',
+         responded_at=NULL,
+         updated=excluded.updated`,
+    ).run(
+      candidateUid,
+      jobId,
+      recruiterId,
+      amount,
+      curr,
+      period,
+      cleanStart,
+      expiresMs,
+      cleanTerms,
+      now,
+      now,
+    );
+
+    db.prepare(
+      `INSERT INTO application_tracking(uid, job, status, recruiter_note, created, updated)
+       VALUES(?, ?, ?, ?, ?, ?)
+       ON CONFLICT(uid, job) DO UPDATE SET
+         status=excluded.status,
+         updated=excluded.updated`,
+    ).run(candidateUid, jobId, nextAppStatus, "", now, now);
+
+    db.prepare(
+      `INSERT INTO application_events(uid, job, from_status, to_status, note, actor_id, created)
+       VALUES(?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      candidateUid,
+      jobId,
+      previousStatus,
+      nextAppStatus,
+      eventSummary.slice(0, 600),
+      recruiterId,
+      now,
+    );
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+
+  const saved = normalizeOfferRow(
+    db
+      .prepare("SELECT * FROM application_offers WHERE uid=? AND job=?")
+      .get(candidateUid, jobId),
+    now,
+  );
+
+  notifyUser(db, {
+    uid: candidateUid,
+    kind: "offer_extended",
+    title: `${existing ? "Updated offer" : "Job offer"}: ${job.title} at ${job.company}`,
+    body: `${job.company} ${existing ? "updated your offer" : "extended an offer"} for ${job.title} (${money(amount, curr)} ${PAY_PERIODS[period]}${cleanStart ? ", start " + cleanStart : ""}${expiresMs ? ", respond by " + new Date(expiresMs).toISOString().slice(0, 10) : ""}). Open your account to review and respond.`,
+    link: "#account",
+    meta: {
+      jobId: job.id,
+      offerId: saved.id,
+      salaryAmount: amount,
+      currency: curr,
+      payPeriod: period,
+      startDate: cleanStart,
+      expiresAt: expiresMs,
+    },
+    sendEmail,
+  });
+
+  return { offer: saved, applicationStatus: nextAppStatus };
+}
+
+export function withdrawApplicationOffer(
+  db,
+  {
+    recruiterId,
+    jobId,
+    candidateUid,
+    reason = "",
+    nextStatus = "",
+    sendEmail = null,
+    now = Date.now(),
+  },
+) {
+  const job = db
+    .prepare("SELECT id, owner, title, company FROM jobs WHERE id=?")
+    .get(jobId);
+  if (!job || job.owner !== recruiterId) {
+    throw Object.assign(Error("Job not found in your workspace."), {
+      http: 404,
+    });
+  }
+  const existing = db
+    .prepare("SELECT * FROM application_offers WHERE uid=? AND job=?")
+    .get(candidateUid, jobId);
+  if (!existing) {
+    throw Object.assign(Error("No offer exists for this application."), {
+      http: 404,
+    });
+  }
+  if (existing.status === "accepted") {
+    throw Object.assign(Error("Accepted offers cannot be withdrawn."), {
+      http: 409,
+    });
+  }
+  if (existing.status === "withdrawn") {
+    throw Object.assign(Error("This offer has already been withdrawn."), {
+      http: 409,
+    });
+  }
+
+  const cleanReason = String(reason || "").trim().slice(0, 500);
+  const currentTracking = db
+    .prepare("SELECT status FROM application_tracking WHERE uid=? AND job=?")
+    .get(candidateUid, jobId);
+  const previousStatus = currentTracking?.status || "offer";
+  const allowedNext = ["reviewing", "shortlisted", "interview", "offer", "rejected"];
+  let targetStatus = previousStatus === "offer" ? "reviewing" : previousStatus;
+  if (nextStatus) {
+    if (!allowedNext.includes(nextStatus)) {
+      throw Object.assign(Error("Choose a valid next application stage."), {
+        http: 400,
+      });
+    }
+    targetStatus = nextStatus;
+  }
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      "UPDATE application_offers SET status='withdrawn', updated=? WHERE id=?",
+    ).run(now, existing.id);
+
+    db.prepare(
+      `INSERT INTO application_tracking(uid, job, status, recruiter_note, created, updated)
+       VALUES(?, ?, ?, ?, ?, ?)
+       ON CONFLICT(uid, job) DO UPDATE SET status=excluded.status, updated=excluded.updated`,
+    ).run(candidateUid, jobId, targetStatus, "", now, now);
+
+    db.prepare(
+      `INSERT INTO application_events(uid, job, from_status, to_status, note, actor_id, created)
+       VALUES(?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      candidateUid,
+      jobId,
+      previousStatus,
+      targetStatus,
+      (cleanReason ? `Offer withdrawn: ${cleanReason}` : "Offer withdrawn by employer").slice(0, 600),
+      recruiterId,
+      now,
+    );
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+
+  notifyUser(db, {
+    uid: candidateUid,
+    kind: "offer_withdrawn",
+    title: `Offer withdrawn: ${job.title} at ${job.company}`,
+    body: `${job.company} withdrew the offer for ${job.title}.${cleanReason ? " Note: " + cleanReason : ""}`,
+    link: "#account",
+    meta: { jobId: job.id, offerId: existing.id },
+    sendEmail,
+  });
+
+  const updated = normalizeOfferRow(
+    db.prepare("SELECT * FROM application_offers WHERE id=?").get(existing.id),
+    now,
+  );
+  return { offer: updated, applicationStatus: targetStatus };
+}
+
+export function respondToApplicationOffer(
+  db,
+  { candidateUid, jobId, decision, note = "", sendEmail = null, now = Date.now() },
+) {
+  const cleanDecision = String(decision || "").trim().toLowerCase();
+  if (!["accepted", "declined"].includes(cleanDecision)) {
+    throw Object.assign(Error("Choose accepted or declined."), { http: 400 });
+  }
+  const existing = db
+    .prepare("SELECT * FROM application_offers WHERE uid=? AND job=?")
+    .get(candidateUid, jobId);
+  if (!existing) {
+    throw Object.assign(Error("No offer found for this application."), {
+      http: 404,
+    });
+  }
+  if (existing.status !== "pending") {
+    throw Object.assign(
+      Error(
+        `This offer is already ${OFFER_STATUS_LABELS[existing.status]?.toLowerCase() || existing.status}.`,
+      ),
+      { http: 409 },
+    );
+  }
+  if (existing.expires_at && Number(existing.expires_at) < now) {
+    db.prepare(
+      "UPDATE application_offers SET status='expired', updated=? WHERE id=?",
+    ).run(now, existing.id);
+    throw Object.assign(
+      Error(
+        "This offer has expired. Contact the employer if you would like to request a renewed offer.",
+      ),
+      { http: 409 },
+    );
+  }
+
+  const job = db
+    .prepare("SELECT id, owner, title, company FROM jobs WHERE id=?")
+    .get(jobId);
+  const candidate = db
+    .prepare("SELECT name FROM users WHERE id=?")
+    .get(candidateUid);
+  const candidateName = candidate?.name || "A candidate";
+  const cleanNote = String(note || "").trim().slice(0, 600);
+  const currentTracking = db
+    .prepare("SELECT status FROM application_tracking WHERE uid=? AND job=?")
+    .get(candidateUid, jobId);
+  const previousStatus = currentTracking?.status || "offer";
+  const nextAppStatus =
+    cleanDecision === "accepted" ? "hired" : previousStatus;
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      `UPDATE application_offers
+       SET status=?, candidate_note=?, responded_at=?, updated=?
+       WHERE id=?`,
+    ).run(cleanDecision, cleanNote, now, now, existing.id);
+
+    if (cleanDecision === "accepted") {
+      db.prepare(
+        `INSERT INTO application_tracking(uid, job, status, recruiter_note, created, updated)
+         VALUES(?, ?, 'hired', '', ?, ?)
+         ON CONFLICT(uid, job) DO UPDATE SET status='hired', updated=excluded.updated`,
+      ).run(candidateUid, jobId, now, now);
+    }
+
+    db.prepare(
+      `INSERT INTO application_events(uid, job, from_status, to_status, note, actor_id, created)
+       VALUES(?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      candidateUid,
+      jobId,
+      previousStatus,
+      nextAppStatus,
+      (cleanDecision === "accepted"
+        ? cleanNote
+          ? `Candidate accepted offer: ${cleanNote}`
+          : "Candidate accepted offer"
+        : cleanNote
+          ? `Candidate declined offer: ${cleanNote}`
+          : "Candidate declined offer"
+      ).slice(0, 600),
+      candidateUid,
+      now,
+    );
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+
+  if (job?.owner) {
+    notifyUser(db, {
+      uid: job.owner,
+      kind: cleanDecision === "accepted" ? "offer_accepted" : "offer_declined",
+      title: `Offer ${cleanDecision}: ${candidateName} for ${job.title}`,
+      body: `${candidateName} ${cleanDecision} your offer for ${job.title} (${money(existing.salary_amount, existing.currency)} ${PAY_PERIODS[existing.pay_period] || existing.pay_period}).${cleanNote ? " Note: " + cleanNote : ""}`,
+      link: `#company?tab=applicants&job=${job.id}`,
+      meta: {
+        jobId: job.id,
+        candidateUid,
+        offerId: existing.id,
+        decision: cleanDecision,
+      },
+      sendEmail,
+    });
+  }
+
+  const saved = normalizeOfferRow(
+    db.prepare("SELECT * FROM application_offers WHERE id=?").get(existing.id),
+    now,
+  );
+  return { offer: saved, applicationStatus: nextAppStatus };
 }
 
 export function updateApplicationStatus(
@@ -584,6 +1101,16 @@ export function getUserApplicationsPayload(db, user) {
     }
   }
 
+  const offerByJob = new Map();
+  if (apps.length && hasTable(db, "application_offers")) {
+    const now = Date.now();
+    for (const row of db
+      .prepare("SELECT * FROM application_offers WHERE uid=?")
+      .all(uid)) {
+      offerByJob.set(Number(row.job), normalizeOfferRow(row, now));
+    }
+  }
+
   const interviews = hasTable(db, "interview_bookings")
     ? db
         .prepare(
@@ -602,6 +1129,7 @@ export function getUserApplicationsPayload(db, user) {
     statusLabel: STATUS_LABELS[item.status] || item.status,
     events: eventsByJob.get(item.jobId) || [],
     feedback: feedbackByJob.get(item.jobId) || null,
+    offer: offerByJob.get(item.jobId) || null,
     interviews: interviews.filter(
       (b) =>
         b.jobId === item.jobId ||
@@ -613,19 +1141,103 @@ export function getUserApplicationsPayload(db, user) {
     ),
   }));
 
-  return { items, interviews };
+  const activeOffers = items
+    .filter((item) => item.offer && item.offer.status === "pending")
+    .map((item) => ({
+      jobId: item.jobId,
+      title: item.title,
+      company: item.company,
+      employerVerified: item.employerVerified,
+      offer: item.offer,
+    }));
+
+  return { items, interviews, activeOffers };
 }
 
-export function getUserNotificationsPayload(db, uid, limit = 50) {
+export function getUserNotificationsPayload(db, uid, opts = 50) {
+  const cfg =
+    typeof opts === "number" ? { limit: opts } : opts && typeof opts === "object" ? opts : {};
+  const limit = Math.min(50, Math.max(1, parseInt(cfg.limit, 10) || 20));
+  const offset = Math.max(0, parseInt(cfg.offset, 10) || 0);
+  const status = ["all", "unread", "read"].includes(cfg.status)
+    ? cfg.status
+    : "all";
+  const category = [
+    "all",
+    "status",
+    "offers",
+    "interviews",
+    "feedback",
+    "account",
+  ].includes(cfg.category)
+    ? cfg.category
+    : "all";
+  const q = String(cfg.q || "").trim().toLowerCase().slice(0, 100);
+
+  const counts = {
+    all: 0,
+    unread: 0,
+    status: 0,
+    offers: 0,
+    interviews: 0,
+    feedback: 0,
+    account: 0,
+  };
+  for (const row of db
+    .prepare(
+      "SELECT kind, read, count(*) n FROM notifications WHERE uid=? GROUP BY kind, read",
+    )
+    .all(uid)) {
+    const n = Number(row.n || 0);
+    counts.all += n;
+    if (!row.read) counts.unread += n;
+    let bucket = "account";
+    for (const [cat, kinds] of Object.entries(NOTIFICATION_CATEGORIES)) {
+      if (kinds.includes(row.kind)) {
+        bucket = cat;
+        break;
+      }
+    }
+    counts[bucket] += n;
+  }
+
+  const where = ["uid=?"];
+  const args = [uid];
+  if (status === "unread") where.push("read=0");
+  else if (status === "read") where.push("read=1");
+
+  if (category !== "all") {
+    if (category === "account") {
+      where.push(
+        `kind NOT IN (${KNOWN_NOTIFICATION_KINDS.map(() => "?").join(",")})`,
+      );
+      args.push(...KNOWN_NOTIFICATION_KINDS);
+    } else {
+      const kinds = NOTIFICATION_CATEGORIES[category];
+      where.push(`kind IN (${kinds.map(() => "?").join(",")})`);
+      args.push(...kinds);
+    }
+  }
+  if (q) {
+    where.push("(instr(lower(title),?)>0 OR instr(lower(body),?)>0)");
+    args.push(q, q);
+  }
+
+  const whereSql = "WHERE " + where.join(" AND ");
+  const total = Number(
+    db
+      .prepare(`SELECT count(*) n FROM notifications ${whereSql}`)
+      .get(...args)?.n || 0,
+  );
   const items = db
     .prepare(
       `SELECT id, kind, title, body, link, meta, read, created
        FROM notifications
-       WHERE uid=?
+       ${whereSql}
        ORDER BY created DESC, id DESC
-       LIMIT ?`,
+       LIMIT ? OFFSET ?`,
     )
-    .all(uid, limit)
+    .all(...args, limit, offset)
     .map((n) => ({
       ...n,
       read: Boolean(n.read),
@@ -639,12 +1251,16 @@ export function getUserNotificationsPayload(db, uid, limit = 50) {
           })()
         : null,
     }));
-  const unread = Number(
-    db
-      .prepare("SELECT count(*) n FROM notifications WHERE uid=? AND read=0")
-      .get(uid)?.n || 0,
-  );
-  return { unread, items };
+
+  return {
+    total,
+    totalAll: counts.all,
+    unread: counts.unread,
+    limit,
+    offset,
+    counts,
+    items,
+  };
 }
 
 export function installHiringPipeline({
@@ -816,6 +1432,14 @@ export function installHiringPipeline({
         )
       : [];
 
+    const offerRow = hasTable(db, "application_offers")
+      ? one(
+          "SELECT * FROM application_offers WHERE uid=? AND job=?",
+          candidateUid,
+          jobId,
+        )
+      : null;
+
     res.json({
       status: tracking?.status || "applied",
       recruiterNote: tracking?.recruiter_note || "",
@@ -824,8 +1448,65 @@ export function installHiringPipeline({
       feedback: feedback
         ? { ...feedback, shared: Boolean(feedback.shared) }
         : null,
+      offer: normalizeOfferRow(offerRow),
       interviews,
     });
+  });
+
+  app.post("/api/applications/:job/:uid/offer", auth, pro, writeLimit, (req, res) => {
+    const jobId = Number(req.params.job);
+    const candidateUid = String(req.params.uid || "");
+    check(Number.isSafeInteger(jobId), "Invalid job ID.");
+    const b = req.body || {};
+    const result = extendApplicationOffer(db, {
+      recruiterId: req.user.id,
+      jobId,
+      candidateUid,
+      salaryAmount: b.salaryAmount,
+      currency: b.currency,
+      payPeriod: b.payPeriod,
+      startDate: b.startDate,
+      expiresAt: b.expiresAt,
+      terms: b.terms,
+      sendEmail,
+    });
+    res.json({ ok: true, ...result });
+  });
+
+  app.post(
+    "/api/applications/:job/:uid/offer/withdraw",
+    auth,
+    pro,
+    writeLimit,
+    (req, res) => {
+      const jobId = Number(req.params.job);
+      const candidateUid = String(req.params.uid || "");
+      check(Number.isSafeInteger(jobId), "Invalid job ID.");
+      const b = req.body || {};
+      const result = withdrawApplicationOffer(db, {
+        recruiterId: req.user.id,
+        jobId,
+        candidateUid,
+        reason: b.reason,
+        nextStatus: b.nextStatus,
+        sendEmail,
+      });
+      res.json({ ok: true, ...result });
+    },
+  );
+
+  app.post("/api/applications/:job/offer/respond", auth, writeLimit, (req, res) => {
+    const jobId = Number(req.params.job);
+    check(Number.isSafeInteger(jobId), "Invalid job ID.");
+    const b = req.body || {};
+    const result = respondToApplicationOffer(db, {
+      candidateUid: req.user.id,
+      jobId,
+      decision: b.decision,
+      note: b.note,
+      sendEmail,
+    });
+    res.json({ ok: true, ...result });
   });
 
   app.post("/api/applications/:job/:uid/status", auth, pro, writeLimit, (req, res) => {
@@ -942,10 +1623,18 @@ export function installHiringPipeline({
   });
 
   // =========================================================================
-  // 5. USER NOTIFICATIONS INBOX
+  // 5. USER NOTIFICATIONS INBOX & HISTORY
   // =========================================================================
   app.get("/api/notifications", auth, (req, res) => {
-    res.json(getUserNotificationsPayload(db, req.user.id, 50));
+    res.json(
+      getUserNotificationsPayload(db, req.user.id, {
+        limit: req.query.limit ?? 20,
+        offset: req.query.offset ?? 0,
+        status: String(req.query.status || "all"),
+        category: String(req.query.category || "all"),
+        q: String(req.query.q || ""),
+      }),
+    );
   });
 
   app.post("/api/notifications/read", auth, writeLimit, (req, res) => {
@@ -955,8 +1644,10 @@ export function installHiringPipeline({
     } else {
       const id = Number(b.id);
       check(Number.isSafeInteger(id), "Specify a notification ID or all: true.");
+      const nextRead = b.read === false ? 0 : 1;
       run(
-        "UPDATE notifications SET read=1 WHERE id=? AND uid=?",
+        "UPDATE notifications SET read=? WHERE id=? AND uid=?",
+        nextRead,
         id,
         req.user.id,
       );

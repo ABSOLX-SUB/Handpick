@@ -1,12 +1,9 @@
 import React, { useState } from "react";
-import {
-  Ellipsis,
-  Search,
-  Sparkles,
-} from "lucide-react";
+import { Ellipsis, Search, Sparkles } from "lucide-react";
 import { JobLink } from "../job-links.jsx";
 import { JobBadge } from "../job-badge.jsx";
 import { LinkedInIcon } from "./linkedin.jsx";
+import { DataPager } from "../pagination.jsx";
 
 function saveReport(rows) {
   const escape = (value) => {
@@ -26,14 +23,16 @@ function saveReport(rows) {
       "Status",
       "Applications",
       "Shortlisted applicants",
+      "Offers",
     ],
-    ...rows.map(({ job, count, saved }) => [
+    ...rows.map(({ job, count, saved, offers }) => [
       job.title,
       job.location,
       job.mode,
       job.active ? "Active" : "Closed",
       count,
       saved,
+      offers,
     ]),
   ];
   const csv = data.map((row) => row.map(escape).join(",")).join("\r\n");
@@ -46,12 +45,15 @@ function saveReport(rows) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
 const columns = [
   ["title", "Job title"],
   ["active", "Status"],
   ["count", "Applications"],
   ["saved", "Shortlisted"],
+  ["offers", "Offers"],
 ];
+
 export default function JobTable({
   initialStatus,
   jobs,
@@ -64,49 +66,83 @@ export default function JobTable({
 }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState(initialStatus);
+  const [mode, setMode] = useState("all");
+  const [activity, setActivity] = useState("all");
   const [sort, setSort] = useState(null);
-  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(overview ? 5 : 10);
+  const [offset, setOffset] = useState(0);
+
   const savedIds = new Set(shortlist.map((p) => p.id));
   const counts = new Map();
   for (const person of applicants) {
-    const entry = counts.get(person.job) || { count: 0, saved: 0 };
+    const entry = counts.get(person.job) || { count: 0, saved: 0, offers: 0 };
     entry.count++;
     if (savedIds.has(person.id)) entry.saved++;
+    if (
+      person.offerStatus ||
+      person.status === "offer" ||
+      person.status === "hired"
+    ) {
+      entry.offers++;
+    }
     counts.set(person.job, entry);
   }
+
   const q = search.trim().toLowerCase();
   const rows = jobs
-    .filter(
-      (j) =>
-        (status === "all" || Boolean(j.active) === (status === "active")) &&
-        [j.title, j.location, j.mode, j.skills].some((v) =>
-          v?.toLowerCase().includes(q),
-        ),
-    )
     .map((job) => ({
       job,
       title: job.title,
       active: Number(job.active),
-      ...(counts.get(job.id) || { count: 0, saved: 0 }),
-    }));
-  if (sort)
+      ...(counts.get(job.id) || { count: 0, saved: 0, offers: 0 }),
+    }))
+    .filter(({ job, count, offers }) => {
+      if (status !== "all" && Boolean(job.active) !== (status === "active")) {
+        return false;
+      }
+      if (mode !== "all" && String(job.mode || "") !== mode) {
+        return false;
+      }
+      if (activity === "has_applicants" && count === 0) return false;
+      if (activity === "has_offers" && offers === 0) return false;
+      if (activity === "no_applicants" && count > 0) return false;
+      if (!q) return true;
+      return [job.title, job.location, job.mode, job.type, job.skills].some(
+        (v) => v?.toLowerCase().includes(q),
+      );
+    });
+
+  if (sort) {
     rows.sort(
       (a, b) =>
         (sort.key === "title"
           ? a.title.localeCompare(b.title)
           : a[sort.key] - b[sort.key]) * sort.order,
     );
-  const size = overview ? 5 : 12,
-    pages = Math.ceil(rows.length / size),
-    current = Math.max(0, Math.min(page, pages - 1));
+  }
+
+  const safeOffset = offset >= rows.length ? 0 : offset;
   const most = rows.reduce((max, r) => Math.max(max, r.count), 1);
+  const hasFilters = Boolean(
+    q || status !== "all" || mode !== "all" || activity !== "all",
+  );
+
+  const clearFilters = () => {
+    setSearch("");
+    setStatus("all");
+    setMode("all");
+    setActivity("all");
+    setOffset(0);
+  };
+
   const sortBy = (key) => {
-    setPage(0);
+    setOffset(0);
     setSort({
       key,
       order: sort?.key === key ? -sort.order : key === "title" ? 1 : -1,
     });
   };
+
   return (
     <section className="hiring-table" aria-label="Job performance">
       <div className="report-controls">
@@ -123,7 +159,7 @@ export default function JobTable({
             aria-label="Search job posts"
             onChange={(e) => {
               setSearch(e.target.value);
-              setPage(0);
+              setOffset(0);
             }}
           />
         </label>
@@ -132,7 +168,7 @@ export default function JobTable({
           value={status}
           onChange={(e) => {
             setStatus(e.target.value);
-            setPage(0);
+            setOffset(0);
           }}
         >
           <option value="all">All statuses</option>
@@ -140,12 +176,38 @@ export default function JobTable({
           <option value="closed">Closed</option>
         </select>
         <select
+          aria-label="Filter workplace mode"
+          value={mode}
+          onChange={(e) => {
+            setMode(e.target.value);
+            setOffset(0);
+          }}
+        >
+          <option value="all">All modes</option>
+          <option value="Remote">Remote</option>
+          <option value="Hybrid">Hybrid</option>
+          <option value="On-site">On-site</option>
+        </select>
+        <select
+          aria-label="Filter applicant activity"
+          value={activity}
+          onChange={(e) => {
+            setActivity(e.target.value);
+            setOffset(0);
+          }}
+        >
+          <option value="all">All activity</option>
+          <option value="has_applicants">Has applicants</option>
+          <option value="has_offers">Has offers</option>
+          <option value="no_applicants">No applicants yet</option>
+        </select>
+        <select
           className="report-sort"
           aria-label="Sort job posts"
           value={sort ? sort.key + ":" + sort.order : ""}
           onChange={(e) => {
             const [key, order] = e.target.value.split(":");
-            setPage(0);
+            setOffset(0);
             setSort(key ? { key, order: Number(order) } : null);
           }}
         >
@@ -158,6 +220,15 @@ export default function JobTable({
             )),
           )}
         </select>
+        {hasFilters && (
+          <button
+            type="button"
+            className="report-reset"
+            onClick={clearFilters}
+          >
+            Reset
+          </button>
+        )}
         <button
           className="report-download"
           title="Export filtered jobs as CSV"
@@ -189,7 +260,9 @@ export default function JobTable({
                     >
                       <button onClick={() => sortBy(key)}>
                         {label}
-                        {active && <span>{sort.order === 1 ? "Asc" : "Desc"}</span>}
+                        {active && (
+                          <span>{sort.order === 1 ? "Asc" : "Desc"}</span>
+                        )}
                       </button>
                     </th>
                   );
@@ -199,8 +272,8 @@ export default function JobTable({
             </thead>
             <tbody>
               {rows
-                .slice(current * size, (current + 1) * size)
-                .map(({ job, count, saved }) => (
+                .slice(safeOffset, safeOffset + pageSize)
+                .map(({ job, count, saved, offers }) => (
                   <tr className="jobline" key={job.id}>
                     <td>
                       <button
@@ -240,11 +313,27 @@ export default function JobTable({
                       {saved}
                       <span> Shortlisted</span>
                     </td>
+                    <td className="job-saved">
+                      <button
+                        type="button"
+                        className="job-offer-count"
+                        aria-label={offers + " offers for " + job.title}
+                        onClick={() => change("applicants", job.id, false, "offer")}
+                      >
+                        {offers}
+                        <span> Offers</span>
+                      </button>
+                    </td>
                     <td>
                       <div className="job-actions">
                         {!!job.active && <JobLink job={job} compact />}
                         {!!job.active && (
-                          <button className="li-table" title="Share on LinkedIn" aria-label={"LinkedIn post for " + job.title} onClick={() => change("linkedin", job.id)}>
+                          <button
+                            className="li-table"
+                            title="Share on LinkedIn"
+                            aria-label={"LinkedIn post for " + job.title}
+                            onClick={() => change("linkedin", job.id)}
+                          >
                             <LinkedInIcon size={16} />
                           </button>
                         )}
@@ -270,44 +359,26 @@ export default function JobTable({
                 ))}
             </tbody>
           </table>
-          {pages > 1 && (
-            <div className="report-pager">
-              <span>
-                {current * size + 1}–
-                {Math.min(current * size + size, rows.length)} of {rows.length}{" "}
-                jobs
-              </span>
-              <button
-                aria-label="Previous jobs"
-                disabled={!current}
-                onClick={() => setPage(current - 1)}
-              >
-                Prev
-              </button>
-              <button
-                aria-label="Next jobs"
-                disabled={current + 1 === pages}
-                onClick={() => setPage(current + 1)}
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <DataPager
+            className="report-pager-bar"
+            total={rows.length}
+            limit={pageSize}
+            offset={safeOffset}
+            onPageChange={setOffset}
+            onLimitChange={(next) => {
+              setPageSize(next);
+              setOffset(0);
+            }}
+            pageSizes={overview ? [5, 10, 25] : [10, 25, 50]}
+            itemLabel="jobs"
+          />
         </>
       ) : (
         <div className="report-empty">
           {jobs.length ? (
             <>
               <b>No jobs match these filters.</b>
-              <button
-                onClick={() => {
-                  setSearch("");
-                  setStatus("all");
-                  setPage(0);
-                }}
-              >
-                Clear filters
-              </button>
+              <button onClick={clearFilters}>Clear filters</button>
             </>
           ) : (
             "Post a role to start tracking applications."

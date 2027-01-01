@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from "react";
 import {
+  BadgeCheck,
   CalendarDays,
   CheckCircle2,
   Clock3,
   MessageSquare,
+  RotateCcw,
   Send,
   ShieldAlert,
   ShieldCheck,
-  Star,
+  XCircle,
 } from "lucide-react";
+import { currencies, money } from "../talent.js";
 
 export const STAGE_META = {
   applied: { label: "Applied", tone: "neutral" },
@@ -20,8 +23,48 @@ export const STAGE_META = {
   rejected: { label: "Not moving forward", tone: "danger" },
 };
 
+export const OFFER_STAGE_META = {
+  pending: { label: "Offer pending", tone: "info" },
+  accepted: { label: "Offer accepted", tone: "ok" },
+  declined: { label: "Offer declined", tone: "danger" },
+  withdrawn: { label: "Offer withdrawn", tone: "neutral" },
+  expired: { label: "Offer expired", tone: "warn" },
+};
+
+const PAY_PERIOD_LABELS = {
+  monthly: "per month",
+  annual: "per year",
+  hourly: "per hour",
+};
+
+function fmtOfferDate(value) {
+  if (!value) return "";
+  try {
+    const d =
+      typeof value === "number"
+        ? new Date(value)
+        : new Date(String(value).includes("T") ? value : value + "T00:00:00Z");
+    return d.toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+  } catch {
+    return String(value);
+  }
+}
+
 export function StatusPill({ status }) {
   const meta = STAGE_META[status] || STAGE_META.applied;
+  return (
+    <span className={`hp-stage-pill tone-${meta.tone}`}>{meta.label}</span>
+  );
+}
+
+export function OfferPill({ status }) {
+  if (!status) return null;
+  const meta = OFFER_STAGE_META[status] || OFFER_STAGE_META.pending;
   return (
     <span className={`hp-stage-pill tone-${meta.tone}`}>{meta.label}</span>
   );
@@ -98,7 +141,10 @@ export function EmployerVerificationBanner({ c, api, profile }) {
   }
 
   return (
-    <section className="dashpanel hp-verif-panel" aria-label="Employer verification">
+    <section
+      className="dashpanel hp-verif-panel"
+      aria-label="Employer verification"
+    >
       <div className="panelhead">
         <div className="hp-verif-title">
           {status === "rejected" ? (
@@ -194,6 +240,21 @@ export function ApplicantPipelinePanel({ c, api, person, job, onSchedule }) {
   const [improvements, setImprovements] = useState("");
   const [summary, setSummary] = useState("");
   const [shared, setShared] = useState(true);
+
+  // Offer stage state
+  const [offerOpen, setOfferOpen] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [salaryAmount, setSalaryAmount] = useState(
+    job?.budget ? String(job.budget) : "",
+  );
+  const [offerCurrency, setOfferCurrency] = useState(job?.currency || "LKR");
+  const [payPeriod, setPayPeriod] = useState("monthly");
+  const [startDate, setStartDate] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [offerTerms, setOfferTerms] = useState("");
+  const [withdrawReason, setWithdrawReason] = useState("");
+  const [withdrawNextStage, setWithdrawNextStage] = useState("reviewing");
+
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
@@ -214,6 +275,18 @@ export function ApplicantPipelinePanel({ c, api, person, job, onSchedule }) {
         setSummary(res.feedback.summary || "");
         setShared(Boolean(res.feedback.shared));
       }
+      if (res.offer) {
+        setSalaryAmount(String(res.offer.salaryAmount || ""));
+        setOfferCurrency(res.offer.currency || job?.currency || "LKR");
+        setPayPeriod(res.offer.payPeriod || "monthly");
+        setStartDate(res.offer.startDate || "");
+        setExpiresAt(
+          res.offer.expiresAt
+            ? new Date(res.offer.expiresAt).toISOString().slice(0, 10)
+            : "",
+        );
+        setOfferTerms(res.offer.terms || "");
+      }
     } catch (e) {
       setError(e.message);
     } finally {
@@ -222,6 +295,8 @@ export function ApplicantPipelinePanel({ c, api, person, job, onSchedule }) {
   }
 
   useEffect(() => {
+    setOfferOpen(false);
+    setWithdrawOpen(false);
     load();
   }, [person.id, person.job]);
 
@@ -239,6 +314,62 @@ export function ApplicantPipelinePanel({ c, api, person, job, onSchedule }) {
       c.say(
         `Status updated to ${STAGE_META[status]?.label || status}. Applicant notified.`,
       );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveOffer(e) {
+    e.preventDefault();
+    setBusy("offer");
+    setError("");
+    try {
+      await api(
+        `applications/${person.job}/${encodeURIComponent(person.id)}/offer`,
+        {
+          salaryAmount: Number(salaryAmount),
+          currency: offerCurrency,
+          payPeriod,
+          startDate,
+          expiresAt: expiresAt || null,
+          terms: offerTerms,
+        },
+      );
+      await c.refresh();
+      await load();
+      setOfferOpen(false);
+      setWithdrawOpen(false);
+      c.say(
+        data?.offer
+          ? "Offer updated and candidate notified."
+          : "Offer extended and candidate notified.",
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function withdrawOffer(e) {
+    e.preventDefault();
+    setBusy("withdraw");
+    setError("");
+    try {
+      await api(
+        `applications/${person.job}/${encodeURIComponent(person.id)}/offer/withdraw`,
+        {
+          reason: withdrawReason,
+          nextStatus: withdrawNextStage,
+        },
+      );
+      await c.refresh();
+      await load();
+      setWithdrawOpen(false);
+      setWithdrawReason("");
+      c.say("Offer withdrawn and candidate notified.");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -274,6 +405,8 @@ export function ApplicantPipelinePanel({ c, api, person, job, onSchedule }) {
       setBusy("");
     }
   }
+
+  const offer = data?.offer || null;
 
   return (
     <div className="hp-pipeline-box">
@@ -329,6 +462,218 @@ export function ApplicantPipelinePanel({ c, api, person, job, onSchedule }) {
                 : "Update status & notify applicant"}
             </button>
           </form>
+
+          {/* Offer Stage Tracking */}
+          <div className="hp-pipeline-section hp-offer-panel">
+            <div className="hp-offer-panel-head">
+              <h4>
+                <BadgeCheck size={15} /> Offer stage
+              </h4>
+              {offer ? (
+                <OfferPill status={offer.status} />
+              ) : (
+                <button
+                  type="button"
+                  className="btn outline sm"
+                  onClick={() => setOfferOpen((v) => !v)}
+                >
+                  {offerOpen ? "Cancel" : "Extend offer"}
+                </button>
+              )}
+            </div>
+
+            {offer && (
+              <div className={"hp-offer-summary state-" + offer.status}>
+                <div className="hp-offer-meta-row">
+                  <strong>
+                    {money(offer.salaryAmount, offer.currency)}{" "}
+                    <span>
+                      {PAY_PERIOD_LABELS[offer.payPeriod] || offer.payPeriod}
+                    </span>
+                  </strong>
+                  <small>
+                    {offer.startDate
+                      ? `Start ${fmtOfferDate(offer.startDate)}`
+                      : "Flexible start"}
+                    {offer.expiresAt
+                      ? ` · ${offer.expired ? "Expired" : "Expires"} ${fmtOfferDate(offer.expiresAt)}`
+                      : ""}
+                  </small>
+                </div>
+                {offer.terms && <p>{offer.terms}</p>}
+                {offer.candidateNote && (
+                  <p className="hp-offer-cand-note">
+                    <b>Candidate note:</b> {offer.candidateNote}
+                  </p>
+                )}
+                {offer.status === "accepted" ? (
+                  <small className="hp-offer-accepted-note">
+                    Accepted on {fmtOfferDate(offer.respondedAt)} — candidate
+                    automatically marked Hired.
+                  </small>
+                ) : (
+                  <div className="hp-offer-inline-actions">
+                    <button
+                      type="button"
+                      className="btn outline sm"
+                      disabled={Boolean(busy)}
+                      onClick={() => {
+                        setOfferOpen((v) => !v);
+                        setWithdrawOpen(false);
+                      }}
+                    >
+                      <RotateCcw size={13} />
+                      {offerOpen ? "Close editor" : "Revise offer"}
+                    </button>
+                    {["pending", "expired", "declined"].includes(
+                      offer.status,
+                    ) && (
+                      <button
+                        type="button"
+                        className="btn outline sm"
+                        disabled={Boolean(busy)}
+                        onClick={() => {
+                          setWithdrawOpen((v) => !v);
+                          setOfferOpen(false);
+                        }}
+                      >
+                        <XCircle size={13} />
+                        {withdrawOpen ? "Cancel" : "Withdraw offer"}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {withdrawOpen && offer && offer.status !== "accepted" && (
+              <form className="hp-pipeline-form" onSubmit={withdrawOffer}>
+                <div className="hp-pipeline-row">
+                  <label>
+                    Move stage to
+                    <select
+                      aria-label="Next stage after withdrawing offer"
+                      value={withdrawNextStage}
+                      onChange={(e) => setWithdrawNextStage(e.target.value)}
+                    >
+                      <option value="reviewing">Under review</option>
+                      <option value="shortlisted">Shortlisted</option>
+                      <option value="interview">Interview scheduled</option>
+                      <option value="rejected">Not moving forward</option>
+                    </select>
+                  </label>
+                  <label>
+                    Withdrawal note <span>· optional</span>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      value={withdrawReason}
+                      onChange={(e) => setWithdrawReason(e.target.value)}
+                      placeholder="e.g. Role scope revised"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  className="btn outline fullbtn"
+                  disabled={Boolean(busy)}
+                >
+                  {busy === "withdraw"
+                    ? "Withdrawing…"
+                    : "Confirm withdraw offer"}
+                </button>
+              </form>
+            )}
+
+            {offerOpen && offer?.status !== "accepted" && (
+              <form className="hp-pipeline-form" onSubmit={saveOffer}>
+                <div className="hp-offer-form-grid">
+                  <label>
+                    Compensation
+                    <input
+                      type="number"
+                      min="1"
+                      max="1000000000"
+                      required
+                      aria-label="Offer compensation amount"
+                      value={salaryAmount}
+                      onChange={(e) => setSalaryAmount(e.target.value)}
+                      placeholder="e.g. 650000"
+                    />
+                  </label>
+                  <label>
+                    Currency
+                    <select
+                      aria-label="Offer currency"
+                      value={offerCurrency}
+                      onChange={(e) => setOfferCurrency(e.target.value)}
+                    >
+                      {currencies.map((code) => (
+                        <option key={code} value={code}>
+                          {code}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Pay period
+                    <select
+                      aria-label="Offer pay period"
+                      value={payPeriod}
+                      onChange={(e) => setPayPeriod(e.target.value)}
+                    >
+                      <option value="monthly">Monthly</option>
+                      <option value="annual">Annual</option>
+                      <option value="hourly">Hourly</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="hp-pipeline-row">
+                  <label>
+                    Proposed start date <span>· optional</span>
+                    <input
+                      type="date"
+                      aria-label="Offer start date"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Response deadline <span>· optional</span>
+                    <input
+                      type="date"
+                      aria-label="Offer response deadline"
+                      value={expiresAt}
+                      onChange={(e) => setExpiresAt(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <label>
+                  Offer summary &amp; key terms <span>· optional</span>
+                  <textarea
+                    rows={2}
+                    maxLength={2000}
+                    aria-label="Offer terms"
+                    value={offerTerms}
+                    onChange={(e) => setOfferTerms(e.target.value)}
+                    placeholder="Probation period, equity/bonus, benefits, remote flexibility, or onboarding steps…"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="btn primary fullbtn"
+                  disabled={Boolean(busy)}
+                >
+                  <BadgeCheck size={15} />
+                  {busy === "offer"
+                    ? "Sending offer…"
+                    : offer
+                      ? "Update offer & notify candidate"
+                      : "Send offer & notify candidate"}
+                </button>
+              </form>
+            )}
+          </div>
 
           {!!data?.interviews?.length && (
             <div className="hp-pipeline-section">

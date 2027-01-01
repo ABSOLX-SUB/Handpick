@@ -499,15 +499,32 @@ function App() {
                   Log in
                 </button>
               )}
-              {u && info.unreadNotifications > 0 && (
+              {u && (info.unreadNotifications > 0 || info.notificationsTotal > 0) && (
                 <button
                   type="button"
-                  className="hp-bell-btn"
-                  aria-label={`${info.unreadNotifications} unread notifications`}
-                  onClick={() => go("account")}
+                  className={
+                    "hp-bell-btn" +
+                    (info.unreadNotifications > 0 ? " has-unread" : "")
+                  }
+                  aria-label={
+                    info.unreadNotifications > 0
+                      ? `${info.unreadNotifications} unread notifications`
+                      : "Notification history"
+                  }
+                  onClick={() => {
+                    if (page === "account") {
+                      document
+                        .getElementById("account-notifications")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    } else {
+                      go("account");
+                    }
+                  }}
                 >
                   <Bell size={18} />
-                  <span>{info.unreadNotifications}</span>
+                  {info.unreadNotifications > 0 && (
+                    <span>{info.unreadNotifications}</span>
+                  )}
                 </button>
               )}
               <button

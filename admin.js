@@ -1138,12 +1138,23 @@ export function installAdmin({
   // =========================================================================
   app.get("/api/admin/verifications", auth, can("users"), readLimit, (req, res) => {
     const status = String(req.query.status || "pending");
+    const q = String(req.query.q || "").trim().toLowerCase().slice(0, 120);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
+    const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
     const where = ["1=1"];
     const args = [];
     if (VERIFICATION_STATUSES.includes(status)) {
       where.push("coalesce(r.verification_status,'unverified')=?");
       args.push(status);
     }
+    if (q) {
+      where.push(
+        "(instr(lower(coalesce(r.company,'')),?)>0 OR instr(lower(coalesce(r.name,'')),?)>0 OR instr(lower(coalesce(u.email,'')),?)>0 OR instr(lower(coalesce(r.verification_domain,'')),?)>0)",
+      );
+      args.push(q, q, q, q);
+    }
+    const baseSql = `FROM recruiters r JOIN users u ON u.id=r.id WHERE ${where.join(" AND ")}`;
+    const total = Number(one(`SELECT count(*) n ${baseSql}`, ...args)?.n || 0);
     const now = Date.now();
     const items = all(
       `SELECT r.id, r.name, r.company, r.title, r.location,
@@ -1157,13 +1168,13 @@ export function installAdmin({
               r.verified_by AS verifiedBy,
               u.email, u.until, coalesce(u.suspended,0) AS suspended,
               (SELECT count(*) FROM jobs j WHERE j.owner=r.id AND j.active=1) AS activeJobs
-       FROM recruiters r
-       JOIN users u ON u.id=r.id
-       WHERE ${where.join(" AND ")}
+       ${baseSql}
        ORDER BY CASE WHEN r.verification_status='pending' THEN 0 ELSE 1 END,
                 coalesce(r.verification_submitted_at, r.verified_at, 0) DESC
-       LIMIT 100`,
+       LIMIT ? OFFSET ?`,
       ...args,
+      limit,
+      offset,
     ).map((row) => ({
       ...row,
       isPro: row.until > now && !row.suspended,
@@ -1174,7 +1185,7 @@ export function installAdmin({
       rejected: safeCount(db, "SELECT count(*) n FROM recruiters WHERE verification_status='rejected'"),
       unverified: safeCount(db, "SELECT count(*) n FROM recruiters WHERE coalesce(verification_status,'unverified')='unverified'"),
     };
-    res.json({ items, counts });
+    res.json({ total, limit, offset, items, counts });
   });
 
   app.post("/api/admin/users/:id/verify", auth, can("users"), writeLimit, (req, res) => {
@@ -1239,12 +1250,27 @@ export function installAdmin({
 
   app.get("/api/admin/job-reports", auth, can("moderation"), readLimit, (req, res) => {
     const status = String(req.query.status || "open");
+    const q = String(req.query.q || "").trim().toLowerCase().slice(0, 120);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
+    const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
     const where = ["1=1"];
     const args = [];
     if (["open", "dismissed", "actioned"].includes(status)) {
       where.push("jr.status=?");
       args.push(status);
     }
+    if (q) {
+      where.push(
+        "(instr(lower(coalesce(j.title,'')),?)>0 OR instr(lower(coalesce(j.company,'')),?)>0 OR instr(lower(coalesce(jr.details,'')),?)>0 OR instr(lower(coalesce(u.email,'')),?)>0)",
+      );
+      args.push(q, q, q, q);
+    }
+    const baseSql = `FROM job_reports jr
+       JOIN jobs j ON j.id=jr.job_id
+       LEFT JOIN users u ON u.id=jr.reporter_uid
+       LEFT JOIN users ou ON ou.id=j.owner
+       WHERE ${where.join(" AND ")}`;
+    const total = Number(one(`SELECT count(*) n ${baseSql}`, ...args)?.n || 0);
     const items = all(
       `SELECT jr.id, jr.job_id, jr.reporter_uid, jr.reason, jr.details, jr.status,
               jr.resolution_action, jr.resolution_note, jr.resolved_by, jr.resolved_at, jr.created,
@@ -1253,21 +1279,19 @@ export function installAdmin({
               u.email AS reporterEmail, u.name AS reporterName,
               ou.email AS ownerEmail, coalesce(ou.suspended,0) AS ownerSuspended,
               (SELECT count(*) FROM job_reports x WHERE x.job_id=jr.job_id AND x.status='open') AS openCount
-       FROM job_reports jr
-       JOIN jobs j ON j.id=jr.job_id
-       LEFT JOIN users u ON u.id=jr.reporter_uid
-       LEFT JOIN users ou ON ou.id=j.owner
-       WHERE ${where.join(" AND ")}
+       ${baseSql}
        ORDER BY CASE WHEN jr.status='open' THEN 0 ELSE 1 END, jr.created DESC
-       LIMIT 100`,
+       LIMIT ? OFFSET ?`,
       ...args,
+      limit,
+      offset,
     );
     const counts = {
       open: safeCount(db, "SELECT count(*) n FROM job_reports WHERE status='open'"),
       actioned: safeCount(db, "SELECT count(*) n FROM job_reports WHERE status='actioned'"),
       dismissed: safeCount(db, "SELECT count(*) n FROM job_reports WHERE status='dismissed'"),
     };
-    res.json({ items, counts });
+    res.json({ total, limit, offset, items, counts });
   });
 
   app.post("/api/admin/job-reports/:id/resolve", auth, can("moderation"), writeLimit, (req, res) => {

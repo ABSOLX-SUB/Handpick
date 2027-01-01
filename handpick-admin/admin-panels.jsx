@@ -24,6 +24,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import { DataPager } from "../pagination.jsx";
 
 let ask = null;
 export const onSignInNeeded = (open) => {
@@ -248,12 +249,16 @@ function TableSkeleton({ cols = 5, rows = 6 }) {
 export function UsersPanel({ notify, currentUserId, owner }) {
   const [viewMode, setViewMode] = useState("accounts");
   const [verifStatus, setVerifStatus] = useState("pending");
+  const [verifQ, setVerifQ] = useState("");
+  const [verifLimit, setVerifLimit] = useState(25);
+  const [verifOffset, setVerifOffset] = useState(0);
   const [verifData, setVerifData] = useState(null);
   const [verifLoading, setVerifLoading] = useState(false);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
+  const [limit, setLimit] = useState(25);
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -272,14 +277,21 @@ export function UsersPanel({ notify, currentUserId, owner }) {
   const [suspendReason, setSuspendReason] = useState("");
   const [verifyReason, setVerifyReason] = useState("");
 
-  const limit = 25;
-
-  async function loadVerifications(status = verifStatus) {
+  async function loadVerifications(
+    status = verifStatus,
+    nextOffset = verifOffset,
+    nextLimit = verifLimit,
+    nextQ = verifQ,
+  ) {
     setVerifLoading(true);
     try {
-      setVerifData(
-        await adminApi("verifications?status=" + encodeURIComponent(status)),
-      );
+      const params = new URLSearchParams({
+        status,
+        q: nextQ,
+        limit: String(nextLimit),
+        offset: String(nextOffset),
+      });
+      setVerifData(await adminApi("verifications?" + params));
     } catch (e) {
       notify(e.message, true);
     } finally {
@@ -287,13 +299,13 @@ export function UsersPanel({ notify, currentUserId, owner }) {
     }
   }
 
-  async function load(nextOffset = offset) {
+  async function load(nextOffset = offset, nextLimit = limit) {
     setLoading(true);
     try {
       const params = new URLSearchParams({
         q,
         filter,
-        limit: String(limit),
+        limit: String(nextLimit),
         offset: String(nextOffset),
       });
       setData(await adminApi("users?" + params));
@@ -326,17 +338,26 @@ export function UsersPanel({ notify, currentUserId, owner }) {
 
   useEffect(() => {
     setOffset(0);
-    const t = setTimeout(() => load(0), 160);
+    const t = setTimeout(() => load(0, limit), 160);
     return () => clearTimeout(t);
-  }, [q, filter]);
+  }, [q, filter, limit]);
 
   useEffect(() => {
-    load(offset);
+    load(offset, limit);
   }, [offset]);
 
   useEffect(() => {
-    loadVerifications(verifStatus);
-  }, [verifStatus, viewMode]);
+    setVerifOffset(0);
+    const t = setTimeout(
+      () => loadVerifications(verifStatus, 0, verifLimit, verifQ),
+      verifQ ? 160 : 0,
+    );
+    return () => clearTimeout(t);
+  }, [verifStatus, verifQ, verifLimit, viewMode]);
+
+  useEffect(() => {
+    loadVerifications(verifStatus, verifOffset, verifLimit, verifQ);
+  }, [verifOffset]);
 
   async function act(fn, okMsg) {
     setBusy(true);
@@ -382,27 +403,41 @@ export function UsersPanel({ notify, currentUserId, owner }) {
         <div className="panel">
           <div className="panel-head">
             <div className="toolbar" style={{ width: "100%" }}>
-              <div className="tabs" role="tablist" aria-label="Verification status">
-                {[
-                  ["pending", `Pending (${verifData?.counts?.pending ?? 0})`],
-                  ["verified", `Verified (${verifData?.counts?.verified ?? 0})`],
-                  ["rejected", `Rejected (${verifData?.counts?.rejected ?? 0})`],
-                  ["all", "All Employers"],
-                ].map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={"tab-btn" + (verifStatus === id ? " active" : "")}
-                    onClick={() => setVerifStatus(id)}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <div className="toolbar-group">
+                <div className="search-box">
+                  <Search size={15} />
+                  <input
+                    className="input"
+                    value={verifQ}
+                    onChange={(e) => setVerifQ(e.target.value)}
+                    placeholder="Search company, domain, or email…"
+                    aria-label="Search employer verifications"
+                  />
+                </div>
+                <div className="tabs" role="tablist" aria-label="Verification status">
+                  {[
+                    ["pending", `Pending (${verifData?.counts?.pending ?? 0})`],
+                    ["verified", `Verified (${verifData?.counts?.verified ?? 0})`],
+                    ["rejected", `Rejected (${verifData?.counts?.rejected ?? 0})`],
+                    ["all", "All Employers"],
+                  ].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={"tab-btn" + (verifStatus === id ? " active" : "")}
+                      onClick={() => setVerifStatus(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <button
                 className="btn sm"
                 type="button"
-                onClick={() => loadVerifications(verifStatus)}
+                onClick={() =>
+                  loadVerifications(verifStatus, verifOffset, verifLimit, verifQ)
+                }
               >
                 <RefreshCw size={14} /> Refresh
               </button>
@@ -417,6 +452,7 @@ export function UsersPanel({ notify, currentUserId, owner }) {
                 : "No employers match this verification status."}
             </div>
           ) : (
+            <>
             <div className="table-wrap">
               <table className="data">
                 <thead>
@@ -520,6 +556,19 @@ export function UsersPanel({ notify, currentUserId, owner }) {
                 </tbody>
               </table>
             </div>
+            <DataPager
+              className="admin-pager"
+              total={verifData.total ?? verifData.items.length}
+              limit={verifLimit}
+              offset={verifOffset}
+              onPageChange={setVerifOffset}
+              onLimitChange={(next) => {
+                setVerifLimit(next);
+                setVerifOffset(0);
+              }}
+              itemLabel="verifications"
+            />
+            </>
           )}
         </div>
       ) : (
@@ -655,27 +704,18 @@ export function UsersPanel({ notify, currentUserId, owner }) {
                 </tbody>
               </table>
             </div>
-            <div className="pager">
-              <span>
-                Showing {offset + 1}–{Math.min(offset + items.length, total)} of {total}
-              </span>
-              <div className="toolbar-group">
-                <button
-                  className="btn sm"
-                  disabled={offset === 0}
-                  onClick={() => setOffset(Math.max(0, offset - limit))}
-                >
-                  Previous
-                </button>
-                <button
-                  className="btn sm"
-                  disabled={offset + limit >= total}
-                  onClick={() => setOffset(offset + limit)}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            <DataPager
+              className="admin-pager"
+              total={total}
+              limit={limit}
+              offset={offset}
+              onPageChange={setOffset}
+              onLimitChange={(next) => {
+                setLimit(next);
+                setOffset(0);
+              }}
+              itemLabel="accounts"
+            />
           </>
         )}
       </div>
@@ -1216,6 +1256,7 @@ export function JobsPanel({ notify, owner }) {
   const [q, setQ] = useState("");
   const [source, setSource] = useState("all");
   const [status, setStatus] = useState("all");
+  const [limit, setLimit] = useState(25);
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1237,16 +1278,14 @@ export function JobsPanel({ notify, owner }) {
   };
   const [draft, setDraft] = useState(blankJob);
 
-  const limit = 25;
-
-  async function load(nextOffset = offset) {
+  async function load(nextOffset = offset, nextLimit = limit) {
     setLoading(true);
     try {
       const params = new URLSearchParams({
         q,
         source,
         status,
-        limit: String(limit),
+        limit: String(nextLimit),
         offset: String(nextOffset),
       });
       setData(await adminApi("jobs?" + params));
@@ -1259,12 +1298,12 @@ export function JobsPanel({ notify, owner }) {
 
   useEffect(() => {
     setOffset(0);
-    const t = setTimeout(() => load(0), 160);
+    const t = setTimeout(() => load(0, limit), 160);
     return () => clearTimeout(t);
-  }, [q, source, status]);
+  }, [q, source, status, limit]);
 
   useEffect(() => {
-    load(offset);
+    load(offset, limit);
   }, [offset]);
 
   async function toggleJob(job) {
@@ -1482,28 +1521,18 @@ export function JobsPanel({ notify, owner }) {
                 </tbody>
               </table>
             </div>
-            <div className="pager">
-              <span>
-                Showing {offset + 1}–{Math.min(offset + items.length, total)} of{" "}
-                {total.toLocaleString()}
-              </span>
-              <div className="toolbar-group">
-                <button
-                  className="btn sm"
-                  disabled={offset === 0}
-                  onClick={() => setOffset(Math.max(0, offset - limit))}
-                >
-                  Previous
-                </button>
-                <button
-                  className="btn sm"
-                  disabled={offset + limit >= total}
-                  onClick={() => setOffset(offset + limit)}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            <DataPager
+              className="admin-pager"
+              total={total}
+              limit={limit}
+              offset={offset}
+              onPageChange={setOffset}
+              onLimitChange={(next) => {
+                setLimit(next);
+                setOffset(0);
+              }}
+              itemLabel="jobs"
+            />
           </>
         )}
       </div>
@@ -1639,6 +1668,10 @@ export function OrdersPanel({ notify }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
   const [plan, setPlan] = useState("all");
+  const [limit, setLimit] = useState(25);
+  const [offset, setOffset] = useState(0);
+  const [dlLimit, setDlLimit] = useState(10);
+  const [dlOffset, setDlOffset] = useState(0);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [overrideOrder, setOverrideOrder] = useState(null);
@@ -1646,10 +1679,16 @@ export function OrdersPanel({ notify }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function load() {
+  async function load(nextOffset = offset, nextLimit = limit) {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ q, status, plan, limit: "50" });
+      const params = new URLSearchParams({
+        q,
+        status,
+        plan,
+        limit: String(nextLimit),
+        offset: String(nextOffset),
+      });
       setData(await adminApi("orders?" + params));
     } catch (e) {
       notify(e.message, true);
@@ -1659,9 +1698,14 @@ export function OrdersPanel({ notify }) {
   }
 
   useEffect(() => {
-    const t = setTimeout(load, 160);
+    setOffset(0);
+    const t = setTimeout(() => load(0, limit), 160);
     return () => clearTimeout(t);
-  }, [q, status, plan]);
+  }, [q, status, plan, limit]);
+
+  useEffect(() => {
+    load(offset, limit);
+  }, [offset]);
 
   async function submitOverride(e) {
     e.preventDefault();
@@ -1767,7 +1811,7 @@ export function OrdersPanel({ notify }) {
               <DownloadButton path="export/orders" notify={notify}>
                 <Download size={14} /> Export CSV
               </DownloadButton>
-              <button className="btn sm" onClick={load}>
+              <button className="btn sm" onClick={() => load(offset, limit)}>
                 <RefreshCw size={14} /> Refresh
               </button>
             </div>
@@ -1779,6 +1823,7 @@ export function OrdersPanel({ notify }) {
         ) : !data?.items?.length ? (
           <div className="empty">No payment orders recorded yet.</div>
         ) : (
+          <>
           <div className="table-wrap">
             <table className="data">
               <thead>
@@ -1853,6 +1898,19 @@ export function OrdersPanel({ notify }) {
               </tbody>
             </table>
           </div>
+          <DataPager
+            className="admin-pager"
+            total={data.total ?? data.items.length}
+            limit={limit}
+            offset={offset}
+            onPageChange={setOffset}
+            onLimitChange={(next) => {
+              setLimit(next);
+              setOffset(0);
+            }}
+            itemLabel="orders"
+          />
+          </>
         )}
       </div>
 
@@ -1863,6 +1921,7 @@ export function OrdersPanel({ notify }) {
         {!data?.downloads?.length ? (
           <div className="empty">No resume downloads stored yet.</div>
         ) : (
+          <>
           <div className="table-wrap">
             <table className="data">
               <thead>
@@ -1875,7 +1934,12 @@ export function OrdersPanel({ notify }) {
                 </tr>
               </thead>
               <tbody>
-                {data.downloads.map((d) => (
+                {data.downloads
+                  .slice(
+                    dlOffset >= data.downloads.length ? 0 : dlOffset,
+                    (dlOffset >= data.downloads.length ? 0 : dlOffset) + dlLimit,
+                  )
+                  .map((d) => (
                   <tr key={d.id}>
                     <td><code>{d.id}</code></td>
                     <td>{d.userEmail || d.uid}</td>
@@ -1904,6 +1968,20 @@ export function OrdersPanel({ notify }) {
               </tbody>
             </table>
           </div>
+          <DataPager
+            className="admin-pager"
+            total={data.downloads.length}
+            limit={dlLimit}
+            offset={dlOffset >= data.downloads.length ? 0 : dlOffset}
+            onPageChange={setDlOffset}
+            onLimitChange={(next) => {
+              setDlLimit(next);
+              setDlOffset(0);
+            }}
+            pageSizes={[10, 25]}
+            itemLabel="downloads"
+          />
+          </>
         )}
       </div>
 
@@ -1975,6 +2053,9 @@ export function ModerationPanel({ notify, owner = false }) {
   const [sub, setSub] = useState("job_reports");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [openReportsOnly, setOpenReportsOnly] = useState(true);
+  const [modQ, setModQ] = useState("");
+  const [modLimit, setModLimit] = useState(10);
+  const [modOffset, setModOffset] = useState(0);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -1997,6 +2078,10 @@ export function ModerationPanel({ notify, owner = false }) {
     load();
   }, [flaggedOnly]);
 
+  useEffect(() => {
+    setModOffset(0);
+  }, [sub, openReportsOnly, flaggedOnly, modQ]);
+
   async function act(fn, msg) {
     setBusy(true);
     try {
@@ -2010,11 +2095,68 @@ export function ModerationPanel({ notify, owner = false }) {
     }
   }
 
+  const mq = modQ.trim().toLowerCase();
+  const matchText = (fields) =>
+    !mq || fields.some((v) => String(v || "").toLowerCase().includes(mq));
+
   const allReports = data?.jobReports || [];
   const openReportsCount = allReports.filter((r) => r.status === "open").length;
-  const shownReports = openReportsOnly
-    ? allReports.filter((r) => r.status === "open")
-    : allReports;
+  const shownReports = (
+    openReportsOnly
+      ? allReports.filter((r) => r.status === "open")
+      : allReports
+  ).filter((r) =>
+    matchText([
+      r.jobTitle,
+      r.jobCompany,
+      r.details,
+      r.reason,
+      r.reporterEmail,
+      r.ownerEmail,
+    ]),
+  );
+  const shownReviews = (data?.reviews || []).filter((r) =>
+    matchText([r.company, r.title, r.role, r.authorEmail, r.pros]),
+  );
+  const shownInterviews = (data?.voiceInterviews || []).filter((v) =>
+    matchText([v.name, v.company, v.interviewer, v.ownerEmail]),
+  );
+  const shownBookings = (data?.bookings || []).filter((b) =>
+    matchText([b.role, b.company, b.candidateName, b.provider, b.state]),
+  );
+  const shownLinkedin = (data?.linkedinPosts || []).filter((p) =>
+    matchText([p.authorName, p.ownerEmail, p.state, p.detail]),
+  );
+  const shownMail = (data?.mailLogs || []).filter((m) =>
+    matchText([m.senderEmail, m.targetEmail, m.provider, m.status]),
+  );
+
+  const activeTotal =
+    sub === "job_reports"
+      ? shownReports.length
+      : sub === "reviews"
+        ? shownReviews.length
+        : sub === "interviews"
+          ? shownInterviews.length
+          : sub === "bookings"
+            ? shownBookings.length
+            : sub === "linkedin"
+              ? shownLinkedin.length
+              : shownMail.length;
+  const safeModOffset = modOffset >= activeTotal ? 0 : modOffset;
+  const slicePage = (list) => list.slice(safeModOffset, safeModOffset + modLimit);
+  const activeLabel =
+    sub === "job_reports"
+      ? "reports"
+      : sub === "reviews"
+        ? "reviews"
+        : sub === "interviews"
+          ? "interviews"
+          : sub === "bookings"
+            ? "bookings"
+            : sub === "linkedin"
+              ? "posts"
+              : "mail logs";
 
   return (
     <>
@@ -2041,6 +2183,16 @@ export function ModerationPanel({ notify, owner = false }) {
             ))}
           </div>
           <div className="toolbar-group">
+            <div className="search-box">
+              <Search size={15} />
+              <input
+                className="input"
+                value={modQ}
+                onChange={(e) => setModQ(e.target.value)}
+                placeholder="Search moderation queue…"
+                aria-label="Search moderation queue"
+              />
+            </div>
             {sub === "job_reports" && (
               <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
                 <input
@@ -2090,7 +2242,7 @@ export function ModerationPanel({ notify, owner = false }) {
                 </tr>
               </thead>
               <tbody>
-                {shownReports.map((r) => (
+                {slicePage(shownReports).map((r) => (
                   <tr key={r.id}>
                     <td>
                       <span className="cell-primary">
@@ -2186,9 +2338,9 @@ export function ModerationPanel({ notify, owner = false }) {
           </div>
         )
       ) : sub === "reviews" ? (
-        !data?.reviews?.length ? (
+        !shownReviews.length ? (
           <div className="empty">
-            {flaggedOnly ? "No flagged reviews in the moderation queue." : "No company reviews submitted yet."}
+            {flaggedOnly ? "No flagged reviews in the moderation queue." : "No company reviews match this filter."}
           </div>
         ) : (
           <div className="table-wrap">
@@ -2203,7 +2355,7 @@ export function ModerationPanel({ notify, owner = false }) {
                 </tr>
               </thead>
               <tbody>
-                {data.reviews.map((r) => (
+                {slicePage(shownReviews).map((r) => (
                   <tr key={r.id}>
                     <td>
                       <span className="cell-primary">{r.company}</span>
@@ -2268,8 +2420,8 @@ export function ModerationPanel({ notify, owner = false }) {
           </div>
         )
       ) : sub === "interviews" ? (
-        !data?.voiceInterviews?.length ? (
-          <div className="empty">No AI voice interviews created yet.</div>
+        !shownInterviews.length ? (
+          <div className="empty">No AI voice interviews match this filter.</div>
         ) : (
           <div className="table-wrap">
             <table className="data">
@@ -2283,7 +2435,7 @@ export function ModerationPanel({ notify, owner = false }) {
                 </tr>
               </thead>
               <tbody>
-                {data.voiceInterviews.map((v) => (
+                {slicePage(shownInterviews).map((v) => (
                   <tr key={v.id}>
                     <td>
                       <span className="cell-primary">{v.name}</span>
@@ -2343,8 +2495,8 @@ export function ModerationPanel({ notify, owner = false }) {
           </div>
         )
       ) : sub === "bookings" ? (
-        !data?.bookings?.length ? (
-          <div className="empty">No scheduled interview bookings yet.</div>
+        !shownBookings.length ? (
+          <div className="empty">No scheduled interview bookings match this filter.</div>
         ) : (
           <div className="table-wrap">
             <table className="data">
@@ -2358,7 +2510,7 @@ export function ModerationPanel({ notify, owner = false }) {
                 </tr>
               </thead>
               <tbody>
-                {data.bookings.map((b) => (
+                {slicePage(shownBookings).map((b) => (
                   <tr key={b.id}>
                     <td>
                       <span className="cell-primary">{b.role}</span>
@@ -2375,8 +2527,8 @@ export function ModerationPanel({ notify, owner = false }) {
           </div>
         )
       ) : sub === "linkedin" ? (
-        !data?.linkedinPosts?.length ? (
-          <div className="empty">No scheduled or published LinkedIn posts yet.</div>
+        !shownLinkedin.length ? (
+          <div className="empty">No scheduled or published LinkedIn posts match this filter.</div>
         ) : (
           <div className="table-wrap">
             <table className="data">
@@ -2390,7 +2542,7 @@ export function ModerationPanel({ notify, owner = false }) {
                 </tr>
               </thead>
               <tbody>
-                {data.linkedinPosts.map((p) => (
+                {slicePage(shownLinkedin).map((p) => (
                   <tr key={p.id}>
                     <td>
                       <span className="cell-primary">{p.authorName}</span>
@@ -2433,8 +2585,8 @@ export function ModerationPanel({ notify, owner = false }) {
             </table>
           </div>
         )
-      ) : !data?.mailLogs?.length ? (
-        <div className="empty">No delegated recruiter outreach mail logs yet.</div>
+      ) : !shownMail.length ? (
+        <div className="empty">No delegated recruiter outreach mail logs match this filter.</div>
       ) : (
         <div className="table-wrap">
           <table className="data">
@@ -2448,7 +2600,7 @@ export function ModerationPanel({ notify, owner = false }) {
               </tr>
             </thead>
             <tbody>
-              {data.mailLogs.map((m) => (
+              {slicePage(shownMail).map((m) => (
                 <tr key={m.id}>
                   <td>{m.senderEmail || m.uid}</td>
                   <td>{m.targetEmail || m.target}</td>
@@ -2460,6 +2612,21 @@ export function ModerationPanel({ notify, owner = false }) {
             </tbody>
           </table>
         </div>
+      )}
+      {!loading && activeTotal > 0 && (
+        <DataPager
+          className="admin-pager"
+          total={activeTotal}
+          limit={modLimit}
+          offset={safeModOffset}
+          onPageChange={setModOffset}
+          onLimitChange={(next) => {
+            setModLimit(next);
+            setModOffset(0);
+          }}
+          pageSizes={[10, 25, 50]}
+          itemLabel={activeLabel}
+        />
       )}
     </div>
 
@@ -2553,6 +2720,10 @@ export function OperationsPanel({ notify }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [confirmState, setConfirmState] = useState(null);
+  const [bkLimit, setBkLimit] = useState(10);
+  const [bkOffset, setBkOffset] = useState(0);
+  const [runLimit, setRunLimit] = useState(10);
+  const [runOffset, setRunOffset] = useState(0);
 
   async function load() {
     try {
@@ -2729,7 +2900,12 @@ export function OperationsPanel({ notify }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.backups.map((b) => (
+                  {data.backups
+                    .slice(
+                      bkOffset >= data.backups.length ? 0 : bkOffset,
+                      (bkOffset >= data.backups.length ? 0 : bkOffset) + bkLimit,
+                    )
+                    .map((b) => (
                     <tr key={b.name}>
                       <td>
                         <code>{b.name}</code>
@@ -2746,6 +2922,22 @@ export function OperationsPanel({ notify }) {
                 </tbody>
               </table>
             </div>
+          )}
+          {data.backups.length > 0 && (
+            <DataPager
+              className="admin-pager"
+              compact
+              total={data.backups.length}
+              limit={bkLimit}
+              offset={bkOffset >= data.backups.length ? 0 : bkOffset}
+              onPageChange={setBkOffset}
+              onLimitChange={(next) => {
+                setBkLimit(next);
+                setBkOffset(0);
+              }}
+              pageSizes={[10, 25]}
+              itemLabel="backups"
+            />
           )}
         </div>
 
@@ -2767,7 +2959,12 @@ export function OperationsPanel({ notify }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.importRuns.map((r) => (
+                  {data.importRuns
+                    .slice(
+                      runOffset >= data.importRuns.length ? 0 : runOffset,
+                      (runOffset >= data.importRuns.length ? 0 : runOffset) + runLimit,
+                    )
+                    .map((r) => (
                     <tr key={r.id}>
                       <td>
                         <span className="cell-primary">#{r.id} ({r.mode})</span>
@@ -2798,6 +2995,22 @@ export function OperationsPanel({ notify }) {
                 </tbody>
               </table>
             </div>
+          )}
+          {data.importRuns.length > 0 && (
+            <DataPager
+              className="admin-pager"
+              compact
+              total={data.importRuns.length}
+              limit={runLimit}
+              offset={runOffset >= data.importRuns.length ? 0 : runOffset}
+              onPageChange={setRunOffset}
+              onLimitChange={(next) => {
+                setRunLimit(next);
+                setRunOffset(0);
+              }}
+              pageSizes={[10, 25]}
+              itemLabel="import runs"
+            />
           )}
         </div>
       </div>
@@ -3570,18 +3783,18 @@ export function ControlsPanel({ notify }) {
 export function AuditPanel({ notify }) {
   const [q, setQ] = useState("");
   const [action, setAction] = useState("");
+  const [limit, setLimit] = useState(25);
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const limit = 30;
 
-  async function load(nextOffset = offset) {
+  async function load(nextOffset = offset, nextLimit = limit) {
     setLoading(true);
     try {
       const params = new URLSearchParams({
         q,
         action,
-        limit: String(limit),
+        limit: String(nextLimit),
         offset: String(nextOffset),
       });
       setData(await adminApi("audit?" + params));
@@ -3594,12 +3807,12 @@ export function AuditPanel({ notify }) {
 
   useEffect(() => {
     setOffset(0);
-    const t = setTimeout(() => load(0), 160);
+    const t = setTimeout(() => load(0, limit), 160);
     return () => clearTimeout(t);
-  }, [q, action]);
+  }, [q, action, limit]);
 
   useEffect(() => {
-    load(offset);
+    load(offset, limit);
   }, [offset]);
 
   const total = data?.total || 0;
@@ -3686,27 +3899,18 @@ export function AuditPanel({ notify }) {
               </tbody>
             </table>
           </div>
-          <div className="pager">
-            <span>
-              Showing {offset + 1}–{Math.min(offset + items.length, total)} of {total}
-            </span>
-            <div className="toolbar-group">
-              <button
-                className="btn sm"
-                disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - limit))}
-              >
-                Previous
-              </button>
-              <button
-                className="btn sm"
-                disabled={offset + limit >= total}
-                onClick={() => setOffset(offset + limit)}
-              >
-                Next
-              </button>
-            </div>
-          </div>
+          <DataPager
+            className="admin-pager"
+            total={total}
+            limit={limit}
+            offset={offset}
+            onPageChange={setOffset}
+            onLimitChange={(next) => {
+              setLimit(next);
+              setOffset(0);
+            }}
+            itemLabel="audit events"
+          />
         </>
       )}
     </div>
