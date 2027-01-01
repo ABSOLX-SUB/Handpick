@@ -44,6 +44,7 @@ import {
   transactionalMailer,
   getUserApplicationsPayload,
   getUserNotificationsPayload,
+  effectiveOfferStatus,
 } from "./hiring-pipeline.js";
 import { jobDetails } from "./job-details.js";
 import { isITJob, jobQuery } from "./job-search.js";
@@ -552,6 +553,7 @@ app.get("/api/me", async (req, res) => {
   const seekerPro = Number(u.seeker_until || 0) > Date.now();
   const notifPayload = getUserNotificationsPayload(db, id, 25);
   const appPayload = getUserApplicationsPayload(db, u);
+  const nowMs = Date.now();
   res.json({
     ...info,
     freeResumes: effectiveFreeResumes || seekerPro,
@@ -559,8 +561,11 @@ app.get("/api/me", async (req, res) => {
     offers: offerChoice(db, id),
     alerts: { ...alertSettings(db, id), configured: !!deliverAlert },
     unreadNotifications: notifPayload.unread,
+    notificationsTotal: notifPayload.totalAll,
+    notificationsCounts: notifPayload.counts,
     notifications: notifPayload.items,
     applications: appPayload.items,
+    activeOffers: appPayload.activeOffers,
     upcomingInterviews: appPayload.interviews,
     user: {
       ...one(
@@ -604,16 +609,28 @@ app.get("/api/me", async (req, res) => {
                   coalesce(t.recruiter_note,'') AS recruiterNote,
                   f.rating AS feedbackRating,
                   coalesce(f.shared,0) AS feedbackShared,
-                  (f.id IS NOT NULL) AS hasFeedback
+                  (f.id IS NOT NULL) AS hasFeedback,
+                  o.status AS offerStatus,
+                  o.salary_amount AS offerSalary,
+                  o.currency AS offerCurrency,
+                  o.pay_period AS offerPayPeriod,
+                  o.start_date AS offerStartDate,
+                  o.expires_at AS offerExpiresAt,
+                  o.updated AS offerUpdated,
+                  o.responded_at AS offerRespondedAt
            FROM actions a
            JOIN jobs j ON j.id=a.job
            JOIN users u ON u.id=a.uid
            LEFT JOIN application_tracking t ON t.uid=a.uid AND t.job=a.job
            LEFT JOIN application_feedback f ON f.uid=a.uid AND f.job=a.job
+           LEFT JOIN application_offers o ON o.uid=a.uid AND o.job=a.job
            WHERE j.owner=? AND a.kind='apply'
-           ORDER BY coalesce(t.updated, a.rowid) DESC`,
+           ORDER BY coalesce(o.updated, t.updated, a.rowid) DESC`,
           id,
-        )
+        ).map((row) => ({
+          ...row,
+          offerStatus: effectiveOfferStatus(row.offerStatus, row.offerExpiresAt, nowMs),
+        }))
       : [],
     shortlist: isPro(u)
       ? all(

@@ -3,13 +3,16 @@ import {CareerSections} from "../digital-resume.jsx";
 import Review from "./cv-review.jsx";
 import React, { useState, useEffect, useRef } from "react";
 import {
+  BadgeCheck,
   Bookmark,
   BriefcaseBusiness,
   Mail,
+  Search,
   Send,
   Sparkles,
   Users,
 } from "lucide-react";
+import { DataPager } from "../pagination.jsx";
 import { candidates, roles, initial, demoCompany } from "../company-sample.js";
 import "../company.css";
 import { MailProvider, EmailHistory } from "./outreach.jsx";
@@ -76,12 +79,16 @@ export default function Company({ c, api, Modal }) {
   const [guest, setGuest] = useState(null);
   const [directory, fill] = useState([]),
     [query, setSearch] = useState({ q: "", years: "" }),
+    [sentSearch, setSentSearch] = useState(""),
+    [sentPageSize, setSentPageSize] = useState(10),
+    [sentOffset, setSentOffset] = useState(0),
     [auto, startAI] = useState(false),
     [offset, move] = useState(0),
     [popup, open] = useState(null),
     [error, setError] = useState("");
   const params = new URLSearchParams(c.route.split("?")[1]);
   const filter = params.get("job") || "";
+  const stageParam = params.get("stage") || "all";
   const tab =
     c.route === "post"
       ? "post"
@@ -118,14 +125,17 @@ export default function Company({ c, api, Modal }) {
     open(null);
     setError("");
   };
-  const change = (page, job = "", ai = false) => {
+  const change = (page, job = "", ai = false, stage = "") => {
     close();
     startAI(ai);
     if (!(tab === "overview" && page === "talent"))
       setSearch({ q: "", years: "" });
     move(0);
     c.go(
-      "company?tab=" + page + (job ? "&job=" + encodeURIComponent(job) : ""),
+      "company?tab=" +
+        page +
+        (job ? "&job=" + encodeURIComponent(job) : "") +
+        (stage ? "&stage=" + encodeURIComponent(stage) : ""),
     );
   };
   const patch = (values) => {
@@ -239,9 +249,16 @@ export default function Company({ c, api, Modal }) {
   );
   const person = popup?.person,
     job = popup?.job;
+  const offerCount = applicants.filter(
+    (p) =>
+      p.offerStatus === "pending" ||
+      p.offerStatus === "accepted" ||
+      p.status === "offer",
+  ).length;
   const stats = [
     ["Active jobs", active.length, BriefcaseBusiness, "jobs"],
     ["Applications", applicants.length, Users, "applicants"],
+    ["Offers", offerCount, BadgeCheck, "offers"],
     ["Shortlisted", shortlist.length, Bookmark, "shortlist"],
     ["Invitations sent", sent.length, Send, "sent"],
   ];
@@ -279,7 +296,9 @@ export default function Company({ c, api, Modal }) {
                   onClick={() =>
                     page === "jobs"
                       ? c.go("company?tab=jobs&status=active")
-                      : change(page)
+                      : page === "offers"
+                        ? change("applicants", "", false, "offer")
+                        : change(page)
                   }
                 >
                   <i className={"tone" + i}>
@@ -387,26 +406,79 @@ export default function Company({ c, api, Modal }) {
         {tab === "sent" && (
           <>
             <EmailHistory />
-            <article className="dashpanel">
-              <h3>Sent invitations</h3>
-              {sent.map((m) => (
-                <div className="dashline" key={m.target}>
-                  <Avatar name={m.name} />
-                  <span>
-                    <b>
-                      {m.name} · {new Date(m.created).toLocaleDateString()}
-                    </b>
-                    <small className="pre">{m.message}</small>
-                  </span>
-                </div>
-              ))}
-              {!sent.length && <p>Invite a candidate from Find talent.</p>}
-            </article>
+            {(() => {
+              const sq = sentSearch.trim().toLowerCase();
+              const filteredSent = sq
+                ? sent.filter((m) =>
+                    [m.name, m.message].some((v) =>
+                      String(v || "").toLowerCase().includes(sq),
+                    ),
+                  )
+                : sent;
+              const safeSentOffset =
+                sentOffset >= filteredSent.length ? 0 : sentOffset;
+              const shownSent = filteredSent.slice(
+                safeSentOffset,
+                safeSentOffset + sentPageSize,
+              );
+              return (
+                <article className="dashpanel">
+                  <div className="panelhead hp-sent-head">
+                    <h3>Sent invitations ({filteredSent.length})</h3>
+                    {sent.length > 0 && (
+                      <label className="hp-inline-search">
+                        <Search size={15} aria-hidden="true" />
+                        <input
+                          type="search"
+                          aria-label="Search sent invitations"
+                          placeholder="Search invitations…"
+                          value={sentSearch}
+                          onChange={(e) => {
+                            setSentSearch(e.target.value);
+                            setSentOffset(0);
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                  {shownSent.map((m) => (
+                    <div className="dashline" key={m.target + "-" + m.created}>
+                      <Avatar name={m.name} />
+                      <span>
+                        <b>
+                          {m.name} · {new Date(m.created).toLocaleDateString()}
+                        </b>
+                        <small className="pre">{m.message}</small>
+                      </span>
+                    </div>
+                  ))}
+                  {!shownSent.length && (
+                    <p>
+                      {sent.length
+                        ? "No sent invitations match your search."
+                        : "Invite a candidate from Find talent."}
+                    </p>
+                  )}
+                  <DataPager
+                    total={filteredSent.length}
+                    limit={sentPageSize}
+                    offset={safeSentOffset}
+                    onPageChange={setSentOffset}
+                    onLimitChange={(next) => {
+                      setSentPageSize(next);
+                      setSentOffset(0);
+                    }}
+                    pageSizes={[10, 25, 50]}
+                    itemLabel="invitations"
+                  />
+                </article>
+              );
+            })()}
           </>
         )}
         {["applicants", "shortlist", "talent"].includes(tab) && (
           <TalentBrowser
-            key={tab + "-" + filter}
+            key={tab + "-" + filter + "-" + stageParam}
             tab={tab}
             live={live}
             api={api}
@@ -419,8 +491,10 @@ export default function Company({ c, api, Modal }) {
             move={move}
             offset={offset}
             initialJob={filter}
+            initialStage={stageParam}
             auto={auto}
             personRow={personRow}
+            bookmark={bookmark}
             open={open}
             say={c.say}
             supported={c.info.demo || live}
